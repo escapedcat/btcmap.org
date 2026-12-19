@@ -30,6 +30,7 @@ Issues #1779 (lead with a photo) and #1793 (use the desktop width), plus the fol
 - Cards: `rounded-xl bg-gray-50 dark:bg-white/5`, 8 px apart, no dividers.
 - Date: `LocalTime relative` in both places; the full date as `title`.
 - Tests: extend the `CommentAuthor` cases (name, fallback, a gone author renders like an anonymous comment).
+- As built (PR 2): `CommentAuthor.svelte` was replaced by `CommentAvatar.svelte` (the fixed-size circle alone; the name sits in the card), and the author lookup lives in `src/lib/commentAuthor.svelte.ts`. While the author is looked up, a short skeleton holds the name. A gone author (404) reads "Anonymous"; a lookup that failed for any other reason shows no name at all, as the author may well exist.
 
 ### 2. Comment entry box (`CommentAddButton.svelte`)
 
@@ -37,6 +38,7 @@ Issues #1779 (lead with a photo) and #1793 (use the desktop width), plus the fol
 - On the page: the button moves out of the tab bar to the top of the Comments tab, with one hint line below it: anonymous unless signed in, plus the sats fee (reuse `commentAdd.signedOutNote` / `feeNote`; signed in: "Post as <name>" stays in the modal).
 - In the drawer: the same box replaces the "Add Comment" text button next to the "Comments" label.
 - New keys: `comments.boxPlaceholder`. Remove `variant="text"` once nothing uses it (knip).
+- As built (PR 3): no `variant="box"`. Both old variants had no other users, so `CommentAddButton` became the box and its `variant` prop a `layout: "page" | "drawer"` (the shared `PlaceLayout`, as on the card and `PlacePhotos`). The hint is `CommentFeeNote.svelte`, shared with the `CommentAdd` form, and shows the signed-out sentence only once the session is restored. The pill reads `comments.boxAction`, not `commentAdd.submitButton`: one opens the form, the other sends the comment, and bg, nl and pt-BR word them differently.
 
 ### 3. Empty states and missing info (page and drawer)
 
