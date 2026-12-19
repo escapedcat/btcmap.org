@@ -32,10 +32,12 @@ import TaggingIssues from "$components/TaggingIssues.svelte";
 import MerchantActionChips from "./components/MerchantActionChips.svelte";
 import MerchantDetailsPanel from "./components/MerchantDetailsPanel.svelte";
 import MerchantEvent from "./components/MerchantEvent.svelte";
-import MerchantHero from "./components/MerchantHero.svelte";
+import MerchantHeader from "./components/MerchantHeader.svelte";
+import MerchantMapCard from "./components/MerchantMapCard.svelte";
 import MerchantNearby from "./components/MerchantNearby.svelte";
 import MerchantTabs from "./components/MerchantTabs.svelte";
 import MerchantVerifyRow from "./components/MerchantVerifyRow.svelte";
+import TaggerTools from "./components/TaggerTools.svelte";
 import { browser } from "$app/env";
 import { refreshAll } from "$app/navigation";
 import { page } from "$app/state";
@@ -194,27 +196,34 @@ const ogImage = `https://api.btcmap.org/og/element/${data.id}`;
 	</div>
 {/if}
 
-<div class="mx-auto my-10 max-w-5xl text-left md:my-16">
-	<div
-		class="space-y-4 lg:grid lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-8 lg:space-y-0"
-	>
-		<!-- identity + primary actions -->
-		<div class="space-y-4">
-			<MerchantHero
-				id={data.id}
-				name={displayName}
-				category={categoryKey ? $_(categoryKey) : undefined}
-				{address}
-				{features}
-				icon={heroIcon}
-				{lat}
-				{long}
-				boosted={!!boosted}
-				deleted={!!deletedAt}
-			/>
+<!-- One column on the phone, in the order below (map first, #1790). At lg+
+     (#1793) the header and photos run across the page, then a wide column
+     for what people do and write and a 360 px sidebar for the facts; the
+     column wrappers dissolve (`contents`) below lg so `order` can interleave
+     their parts. Not sticky: the sidebar is taller than a laptop screen. -->
+<div
+	class="my-10 flex flex-col gap-4 text-left md:my-16 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start lg:gap-8"
+>
+	<div class="max-lg:order-2 lg:col-span-2">
+		<MerchantHeader
+			id={data.id}
+			name={displayName}
+			category={categoryKey ? $_(categoryKey) : undefined}
+			{address}
+			{features}
+			icon={heroIcon}
+			boosted={!!boosted}
+			deleted={!!deletedAt}
+		/>
+	</div>
 
-			<PlacePhotos placeId={Number(data.id)} placeName={displayName} canAdd={!deletedAt} source="merchant_page" />
+	<div class="max-lg:order-3 lg:col-span-2">
+		<PlacePhotos placeId={Number(data.id)} placeName={displayName} canAdd={!deletedAt} source="merchant_page" />
+	</div>
 
+	<!-- wide column -->
+	<div class="flex min-w-0 flex-col gap-6 max-lg:contents">
+		<div class="space-y-4 max-lg:order-4">
 			{#if hasPaymentPill || companionAppUrl}
 				<div class="rounded-2xl border border-gray-300 p-4 dark:border-white/20 dark:bg-white/5">
 					<div class="flex flex-wrap items-center gap-2">
@@ -246,30 +255,9 @@ const ogImage = `https://api.btcmap.org/og/element/${data.id}`;
 			{#if description}
 				<p class="text-primary dark:text-white">{description}</p>
 			{/if}
-
-			<!-- Last surveyed / verify -->
-			<MerchantVerifyRow id={data.id} verifiedAt={verifiedAt} />
-
-			<!-- Boost -->
-			<BoostCard
-				boosted={!!boosted}
-				boostedUntil={boosted}
-				loading={boostLoading}
-				onClick={handleBoost}
-			/>
 		</div>
 
-		<!-- content: static details (pinned) + comments / activity feed -->
-		<div class="space-y-6 lg:row-span-2">
-			<!-- Semi-static reference info pinned above the feed so it never
-			     scrolls away behind dynamic comments/activity. -->
-			<section>
-				<h3 class="mb-4 text-lg font-semibold text-primary dark:text-white">
-					{$_('merchant.details')}
-				</h3>
-				<MerchantDetailsPanel {data} />
-			</section>
-
+		<div class="max-lg:order-9">
 			<MerchantTabs commentsCount={comments.length} activityCount={merchantEvents.length}>
 				{#snippet commentsPanel()}
 					<div class="mb-4">
@@ -320,14 +308,46 @@ const ogImage = `https://api.btcmap.org/og/element/${data.id}`;
 			</MerchantTabs>
 		</div>
 
-		<!-- Nearby places: under the card column on desktop, after the feed on
-		     mobile (#1782). The feed spans both rows; the 1fr row takes its
-		     extra height, so this sits right below the card column. -->
+		<!-- Nearby places right under the comments (#1782) -->
 		{#if data.nearby.length}
-			<div class="pt-2 lg:col-start-1 lg:pt-0">
+			<div class="pt-2 max-lg:order-10 lg:pt-0">
 				<MerchantNearby places={data.nearby} {lat} lon={long} />
 			</div>
 		{/if}
+	</div>
+
+	<!-- sidebar -->
+	<div class="flex min-w-0 flex-col gap-6 max-lg:contents">
+		<div class="max-lg:order-1">
+			<MerchantMapCard id={data.id} {address} {lat} {long} boosted={!!boosted} deleted={!!deletedAt} />
+		</div>
+
+		<section
+			class="max-lg:order-7 lg:rounded-2xl lg:border lg:border-gray-300 lg:p-4 lg:dark:border-white/20 lg:dark:bg-white/5"
+		>
+			<h3 class="mb-4 text-lg font-semibold text-primary lg:mb-1 dark:text-white">
+				{$_('merchant.details')}
+			</h3>
+			<MerchantDetailsPanel {data} />
+		</section>
+
+		<!-- Last surveyed / verify -->
+		<div class="max-lg:order-5">
+			<MerchantVerifyRow id={data.id} verifiedAt={verifiedAt} />
+		</div>
+
+		<div class="max-lg:order-6">
+			<BoostCard
+				boosted={!!boosted}
+				boostedUntil={boosted}
+				loading={boostLoading}
+				onClick={handleBoost}
+			/>
+		</div>
+
+		<div class="max-lg:order-8">
+			<TaggerTools osmTags={data.osmTags} issues={data.issues} osmViewUrl={data.osmViewUrl} />
+		</div>
 	</div>
 </div>
 
