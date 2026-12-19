@@ -162,7 +162,7 @@ type EventPayloads = {
 	opening_hours_toggle: { open: boolean; source: OpeningHoursSource };
 	place_photo_add_click: {
 		source: PlacePhotoSource;
-		entry: "header" | "empty";
+		entry: "header" | "empty" | "grid";
 		signedIn: boolean;
 	};
 	place_photo_add_failure: {
@@ -183,7 +183,7 @@ type EventPayloads = {
 	place_photo_open: {
 		source: PlacePhotoSource;
 		index: number;
-		via: "tile" | "deeplink";
+		via: "tile" | "deeplink" | "all";
 	};
 	place_photo_prompt_create_account_click: undefined;
 	place_photo_prompt_login_click: undefined;
