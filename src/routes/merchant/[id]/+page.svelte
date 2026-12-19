@@ -21,6 +21,7 @@ import Boost from "$components/Boost.svelte";
 import BoostCard from "$components/BoostCard.svelte";
 import CompanionAppPill from "$components/CompanionAppPill.svelte";
 import CommentAddButton from "$components/comments/CommentAddButton.svelte";
+import CommentsEmpty from "$components/comments/CommentsEmpty.svelte";
 import Icon from "$components/Icon.svelte";
 import MerchantComment from "$components/MerchantComment.svelte";
 import OpenStatusPill from "$components/OpenStatusPill.svelte";
@@ -104,8 +105,6 @@ $: heroIcon = deletedAt
 // Make comments reactive to server data updates (from refreshAll() after adding comment)
 let comments: typeof data.comments;
 $: comments = data.comments;
-
-$: verifiedAt = data.placeData?.verified_at;
 
 // Boost reflects both server data and store updates, but only while active.
 let boosted: string | undefined;
@@ -248,7 +247,7 @@ const ogImage = `https://api.btcmap.org/og/element/${data.id}`;
 			{/if}
 
 			<!-- Last surveyed / verify -->
-			<MerchantVerifyRow id={data.id} verifiedAt={verifiedAt} />
+			<MerchantVerifyRow place={data.placeData} />
 
 			<!-- Boost -->
 			<BoostCard
@@ -272,9 +271,15 @@ const ogImage = `https://api.btcmap.org/og/element/${data.id}`;
 
 			<MerchantTabs commentsCount={comments.length} activityCount={merchantEvents.length}>
 				<svelte:fragment slot="comments">
-					<div class="mb-4">
-						<CommentAddButton layout="page" elementId={data.id} onSuccess={refreshAll} source="merchant_page" />
-					</div>
+					{#if !comments.length}
+						<!-- Above the box: it invites the first comment -->
+						<CommentsEmpty layout="page" invite={!deletedAt} />
+					{/if}
+					{#if !deletedAt}
+						<div class="mb-4">
+							<CommentAddButton layout="page" elementId={data.id} onSuccess={refreshAll} source="merchant_page" />
+						</div>
+					{/if}
 					{#if comments && comments.length}
 						<div class="space-y-2">
 							{#each [...comments].reverse() as comment (comment.id)}
@@ -288,8 +293,6 @@ const ogImage = `https://api.btcmap.org/og/element/${data.id}`;
 								/>
 							{/each}
 						</div>
-					{:else}
-						<p class="text-body dark:text-white">{$_('comments.none')}</p>
 					{/if}
 				</svelte:fragment>
 
