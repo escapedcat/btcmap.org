@@ -271,7 +271,7 @@ const ogImage = `https://api.btcmap.org/og/element/${data.id}`;
 			</section>
 
 			<MerchantTabs commentsCount={comments.length} activityCount={merchantEvents.length}>
-				<svelte:fragment slot="comments">
+				{#snippet commentsPanel()}
 					<div class="mb-4">
 						<CommentAddButton layout="page" elementId={data.id} onSuccess={refreshAll} source="merchant_page" />
 					</div>
@@ -291,9 +291,9 @@ const ogImage = `https://api.btcmap.org/og/element/${data.id}`;
 					{:else}
 						<p class="text-body dark:text-white">{$_('comments.none')}</p>
 					{/if}
-				</svelte:fragment>
+				{/snippet}
 
-				<svelte:fragment slot="activity">
+				{#snippet activityPanel()}
 					{#if merchantEvents && merchantEvents.length}
 						<div class="divide-y divide-gray-200 dark:divide-white/10">
 							{#each eventsPaginated as event (event.id)}
@@ -316,7 +316,7 @@ const ogImage = `https://api.btcmap.org/og/element/${data.id}`;
 					{:else}
 						<p class="text-body dark:text-white">{$_('info.noActivity')}</p>
 					{/if}
-				</svelte:fragment>
+				{/snippet}
 			</MerchantTabs>
 		</div>
 
