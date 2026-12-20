@@ -100,6 +100,9 @@ export const PLACE_FIELD_SETS = {
 		"localized_name",
 		"address",
 		"verified_at",
+		// The row's open-now state, for the Open now filter; the search
+		// answers with it already
+		"opening_hours",
 		"osm:payment:onchain",
 		"osm:payment:lightning",
 		"osm:payment:lightning_contactless",
