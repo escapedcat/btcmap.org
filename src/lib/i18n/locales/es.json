@@ -334,6 +334,11 @@
 		"within3Years": "Verificado en los últimos 3 años",
 		"outdatedOnly": "Solo ubicaciones desactualizadas"
 	},
+	"openNowFilter": {
+		"title": "Abierto ahora",
+		"label": "Solo lugares abiertos ahora",
+		"unknownHidden": "{count, plural, one {Aquí no hay nada abierto ahora mismo. # lugar no tiene horario registrado.} other {Aquí no hay nada abierto ahora mismo. # lugares no tienen horario registrado.}}"
+	},
 	"payment": {
 		"methods": "Métodos de Pago",
 		"accepts": "Acepta",

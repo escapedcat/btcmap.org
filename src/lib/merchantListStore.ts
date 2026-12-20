@@ -8,6 +8,7 @@ import type { CategoryCounts, CategoryKey } from "#lib/categoryMapping.js";
 import { createEmptyCategoryCounts } from "#lib/categoryMapping.js";
 import { MERCHANT_LIST_MAX_ITEMS } from "#lib/constants.js";
 import { _ } from "#lib/i18n/index.js";
+import { applyOpenNowFilter, openNowAt } from "#lib/map/openNowFilter.js";
 import type {
 	PaymentMethod,
 	PaymentTaggedPlace,
@@ -21,7 +22,11 @@ import {
 import { selectVisiblePlaces } from "#lib/map/visiblePlaces.js";
 import { merchantDrawer } from "#lib/merchantDrawerStore.js";
 import { buildRadiusSearchUrl, filterValidPlaces } from "#lib/radiusSearch.js";
-import { paymentTagsLoaded, verifiedDatesLoaded } from "#lib/store.js";
+import {
+	openingHoursLoaded,
+	paymentTagsLoaded,
+	verifiedDatesLoaded,
+} from "#lib/store.js";
 import type { Place } from "#lib/types.js";
 import type { UserLocation } from "#lib/userLocationStore.js";
 import { userLocation } from "#lib/userLocationStore.js";
@@ -92,6 +97,13 @@ export type MerchantListState = {
 	// the message always describes the rows it sits above. 0 in search mode,
 	// where the panel recomputes it from its own pipeline call.
 	unknownPaymentCount: number;
+	// The map's "Open now" filter. Session-only on purpose: a stored "open
+	// now" would be stale by the next visit, and would make every map load,
+	// the drawer link included, fetch the hours.
+	openNow: boolean;
+	// How many places the open-now filter dropped for having no hours it
+	// could read, written by the same paths as unknownPaymentCount.
+	unknownHoursCount: number;
 };
 
 // What every path that clears the search resets: the input, its results
@@ -127,6 +139,8 @@ const initialState: MerchantListState = {
 	verifiedWithinYears: getStoredVerifiedFilter(),
 	paymentMethods: null,
 	unknownPaymentCount: 0,
+	openNow: false,
+	unknownHoursCount: 0,
 };
 
 // Helper function to reset category state
@@ -254,7 +268,7 @@ function createMerchantListStore() {
 		// Counts come from the shared pipeline on the recency-filtered set;
 		// the panel renders the same pipeline's selection
 		// (filteredSearchResults), so chips and rows can never disagree.
-		const { verifiedWithinYears, paymentMethods } = get(store);
+		const { verifiedWithinYears, paymentMethods, openNow } = get(store);
 		const { counts: categoryCounts } = selectVisiblePlaces({
 			places: sortedResults,
 			mode: "search",
@@ -267,6 +281,9 @@ function createMerchantListStore() {
 			// /v4/search rows carry the payment tags natively (LIST_ITEM).
 			paymentMethods,
 			paymentsReady: true,
+			// ...and the opening hours
+			openAt: openNowAt(openNow),
+			hoursReady: true,
 		});
 		update((state) => ({
 			...resetCategoryState(state),
@@ -281,6 +298,7 @@ function createMerchantListStore() {
 			isSearching: false,
 			categoryCounts,
 			unknownPaymentCount: 0,
+			unknownHoursCount: 0,
 		}));
 	}
 
@@ -435,27 +453,36 @@ function createMerchantListStore() {
 		// that filter and counts the unknowns it drops (#1423), and it can only
 		// count what it is given.
 		setMerchants(merchants: Place[], centerLat?: number, centerLon?: number) {
-			const { selectedCategory, verifiedWithinYears, paymentMethods } =
+			const { selectedCategory, verifiedWithinYears, paymentMethods, openNow } =
 				get(store);
 			// The shared pipeline applies the recency window (gated on the lazy
 			// dates being loaded, matching the markers), computes chip counts on
 			// the pre-category set, and applies the auto-reset rule — one
 			// decision path for list, pins, and counts.
-			const { selection, counts, effectiveCategory, unknownPayments } =
-				selectVisiblePlaces({
-					places: merchants,
-					mode: "nearby",
-					category: selectedCategory,
-					recency: verifiedWithinYears,
-					recencyReady: verifiedWithinYears == null || get(verifiedDatesLoaded),
-					boostsOnly: false,
-					issueCodes: null,
-					issuesReady: true,
-					// Bulk-feed rows lack payment tags until the lazy enrichment
-					// lands; inert until then (same gate the markers use).
-					paymentMethods,
-					paymentsReady: paymentMethods == null || get(paymentTagsLoaded),
-				});
+			const {
+				selection,
+				counts,
+				effectiveCategory,
+				unknownPayments,
+				unknownHours,
+			} = selectVisiblePlaces({
+				places: merchants,
+				mode: "nearby",
+				category: selectedCategory,
+				recency: verifiedWithinYears,
+				recencyReady: verifiedWithinYears == null || get(verifiedDatesLoaded),
+				boostsOnly: false,
+				issueCodes: null,
+				issuesReady: true,
+				// Bulk-feed rows lack payment tags until the lazy enrichment
+				// lands; inert until then (same gate the markers use).
+				paymentMethods,
+				paymentsReady: paymentMethods == null || get(paymentTagsLoaded),
+				// Same for the hours, which the bulk feed lacks until
+				// ensureOpeningHours lands
+				openAt: openNowAt(openNow),
+				hoursReady: !openNow || get(openingHoursLoaded),
+			});
 
 			const sorted = sortMerchants(
 				selection,
@@ -474,6 +501,7 @@ function createMerchantListStore() {
 				categoryCounts: counts,
 				selectedCategory: effectiveCategory,
 				unknownPaymentCount: unknownPayments,
+				unknownHoursCount: unknownHours,
 			}));
 		},
 
@@ -509,14 +537,19 @@ function createMerchantListStore() {
 				// otherwise-too-dense area under the ceiling, so the filter stays
 				// effective at zoom 10-14. The density ceiling compares the
 				// PRE-category set — a selected chip must not defeat it.
-				const { selectedCategory, verifiedWithinYears, paymentMethods } =
-					get(store);
+				const {
+					selectedCategory,
+					verifiedWithinYears,
+					paymentMethods,
+					openNow,
+				} = get(store);
 				const {
 					selection,
 					preCategory,
 					counts,
 					effectiveCategory,
 					unknownPayments,
+					unknownHours,
 				} = selectVisiblePlaces({
 					places: validPlaces,
 					mode: "nearby",
@@ -534,6 +567,10 @@ function createMerchantListStore() {
 					// prevent.
 					paymentMethods,
 					paymentsReady: paymentMethods == null || get(paymentTagsLoaded),
+					// Radius rows carry their hours, but the gate mirrors the
+					// pins' for the same reason
+					openAt: openNowAt(openNow),
+					hoursReady: !openNow || get(openingHoursLoaded),
 				});
 
 				// Check if we should hide results (too many at low zoom)
@@ -556,6 +593,7 @@ function createMerchantListStore() {
 						categoryCounts: counts,
 						selectedCategory: effectiveCategory,
 						unknownPaymentCount: unknownPayments,
+						unknownHoursCount: unknownHours,
 					}));
 				} else {
 					const sorted = sortMerchants(
@@ -575,6 +613,7 @@ function createMerchantListStore() {
 						categoryCounts: counts,
 						selectedCategory: effectiveCategory,
 						unknownPaymentCount: unknownPayments,
+						unknownHoursCount: unknownHours,
 					}));
 				}
 			} catch (error) {
@@ -619,7 +658,7 @@ function createMerchantListStore() {
 			// One snapshot so the fields param and the post-response filter can
 			// never disagree; a mid-flight filter change re-invokes this method,
 			// which aborts the stale request above.
-			const { verifiedWithinYears, paymentMethods } = get(store);
+			const { verifiedWithinYears, paymentMethods, openNow } = get(store);
 			// The badge narrows by payment only while the pins do (same
 			// readiness flag): before the tag enrichment lands — or after it
 			// failed — the markers show everything, and a narrowed count over
@@ -627,6 +666,8 @@ function createMerchantListStore() {
 			const activePaymentMethods = get(paymentTagsLoaded)
 				? paymentMethods
 				: null;
+			// Same for the open-now filter and its hours
+			const openAt = get(openingHoursLoaded) ? openNowAt(openNow) : null;
 			// Widen the lean payload with exactly the fields the active filters
 			// need: verified_at for the recency window, the payment tags for
 			// the ?onchain&lightning&nfc embed filter (#1269).
@@ -640,13 +681,16 @@ function createMerchantListStore() {
 							"osm:payment:lightning",
 							"osm:payment:lightning_contactless",
 						]),
+				// The position too, for hours with sun-time rules
+				...(openAt == null ? [] : ["opening_hours", "lat", "lon"]),
 			].join(",");
 
 			try {
 				// Typed to the payload actually requested — these rows are not
 				// full Places and must not be handed to anything expecting one.
 				const validItems = await searchPlacesInRadius<
-					Pick<Place, "id"> & Pick<Place, "verified_at"> & PaymentTaggedPlace
+					Pick<Place, "id" | "verified_at" | "opening_hours" | "lat" | "lon"> &
+						PaymentTaggedPlace
 				>(center, radiusKm, fields, listAbortController.signal);
 				let counted = filterPlacesByRecency(validItems, verifiedWithinYears);
 				// Same pass the pins pipeline runs, so the badge's count and
@@ -660,13 +704,23 @@ function createMerchantListStore() {
 					counted = filtered.matched;
 					unknownPayments = filtered.unknown;
 				}
+				let unknownHours = 0;
+				if (openAt) {
+					const filtered = applyOpenNowFilter(counted, openAt);
+					counted = filtered.matched;
+					unknownHours = filtered.unknown;
+				}
 
 				// A response that raced a filter change can settle before the
 				// re-invocation aborts it (e.g. during applyVerifiedFilter's
 				// ensureVerifiedDates await) — drop the stale count (the forced
 				// follow-up refetch owns the fresh one) but never strand the
 				// spinner.
-				if (get(store).verifiedWithinYears !== verifiedWithinYears) {
+				const latest = get(store);
+				if (
+					latest.verifiedWithinYears !== verifiedWithinYears ||
+					latest.openNow !== openNow
+				) {
 					update((state) => ({ ...state, isLoadingList: false }));
 					return;
 				}
@@ -678,6 +732,7 @@ function createMerchantListStore() {
 					isLoadingList: false,
 					listError: false,
 					unknownPaymentCount: unknownPayments,
+					unknownHoursCount: unknownHours,
 					// Preserve existing categoryCounts since we don't have actual merchant data to recalculate them
 				}));
 			} catch (error) {
@@ -811,6 +866,8 @@ function createMerchantListStore() {
 						paymentMethods: state.paymentMethods,
 						// Search rows carry the payment tags natively (LIST_ITEM).
 						paymentsReady: true,
+						openAt: openNowAt(state.openNow),
+						hoursReady: true,
 					});
 					return {
 						...state,
@@ -820,6 +877,38 @@ function createMerchantListStore() {
 					};
 				}
 				return { ...state, verifiedWithinYears: years };
+			});
+		},
+
+		// Switch the "Open now" filter. Session-only (see openNow). As with
+		// setVerifiedFilter, search mode recomputes its chip counts here; the
+		// page's forced update owns the nearby list.
+		setOpenNow(enabled: boolean) {
+			update((state) => {
+				if (state.mode === "search" && state.searchResults.length > 0) {
+					const { counts, effectiveCategory } = selectVisiblePlaces({
+						places: state.searchResults,
+						mode: "search",
+						category: state.selectedCategory,
+						recency: state.verifiedWithinYears,
+						recencyReady: true,
+						boostsOnly: false,
+						issueCodes: null,
+						issuesReady: true,
+						paymentMethods: state.paymentMethods,
+						paymentsReady: true,
+						// Search rows carry their hours natively
+						openAt: openNowAt(enabled),
+						hoursReady: true,
+					});
+					return {
+						...state,
+						openNow: enabled,
+						categoryCounts: counts,
+						selectedCategory: effectiveCategory,
+					};
+				}
+				return { ...state, openNow: enabled };
 			});
 		},
 

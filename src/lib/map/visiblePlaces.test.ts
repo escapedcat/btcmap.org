@@ -44,7 +44,12 @@ const base = {
 	issuesReady: true,
 	paymentMethods: null,
 	paymentsReady: true,
+	openAt: null,
+	hoursReady: true,
 };
+
+// A Saturday afternoon on the test's clock, for the open-now filter
+const SAT_14 = new Date(2026, 11, 19, 14, 0);
 
 const allIssueCodes = new Set(DERIVED_ISSUE_CODES);
 
@@ -291,6 +296,58 @@ describe("selectVisiblePlaces", () => {
 		expect(r.unknownPayments).toBe(2);
 	});
 
+	it("narrows to places open at the given time", () => {
+		const rows = [
+			place({ opening_hours: "Mo-Sa 09:00-21:00" }),
+			place({ opening_hours: "Mo-Fr 09:00-18:00" }),
+		];
+		const r = selectVisiblePlaces({ ...base, places: rows, openAt: SAT_14 });
+		expect(r.selection).toEqual([rows[0]]);
+	});
+
+	it("keeps the open-now filter inert until the hours are ready", () => {
+		// Bulk rows carry no opening_hours until the lazy enrichment lands;
+		// the filter must hide nothing before then.
+		const rows = [place(), place({ opening_hours: "Mo-Fr 09:00-18:00" })];
+		const r = selectVisiblePlaces({
+			...base,
+			places: rows,
+			openAt: SAT_14,
+			hoursReady: false,
+		});
+		expect(r.selection.length).toBe(2);
+		expect(r.unknownHours).toBe(0);
+	});
+
+	it("applies the open-now filter before category counts", () => {
+		const rows = [
+			place({ icon: "restaurant", opening_hours: "Mo-Sa 09:00-21:00" }),
+			place({ icon: "restaurant", opening_hours: "Mo-Fr 09:00-18:00" }),
+			place({ icon: "local_cafe", opening_hours: "Mo-Fr 09:00-18:00" }),
+		];
+		const r = selectVisiblePlaces({
+			...base,
+			places: rows,
+			category: "restaurants",
+			openAt: SAT_14,
+		});
+		expect(r.selection.length).toBe(1);
+		expect(r.counts.all).toBe(1);
+		expect(r.counts.restaurants).toBe(1);
+	});
+
+	it("counts the places the open-now filter dropped for lack of hours", () => {
+		const rows = [
+			place({ opening_hours: "Mo-Sa 09:00-21:00" }),
+			place({ opening_hours: "Mo-Fr 09:00-18:00" }),
+			place(),
+			place({ opening_hours: "ask at the bar" }),
+		];
+		const on = selectVisiblePlaces({ ...base, places: rows, openAt: SAT_14 });
+		expect(on.unknownHours).toBe(2);
+		expect(selectVisiblePlaces({ ...base, places: rows }).unknownHours).toBe(0);
+	});
+
 	it("composes boosts after category (empty intersections are honest)", () => {
 		const r = selectVisiblePlaces({
 			...base,
@@ -365,6 +422,20 @@ describe("computeVisibleSignature", () => {
 		);
 		expect(
 			computeVisibleSignature({ ...inputs, paymentsReady: false }, 7, ""),
+		).not.toBe(sig);
+		expect(
+			computeVisibleSignature({ ...inputs, openAt: SAT_14 }, 7, ""),
+		).not.toBe(sig);
+		// Each step of the clock is a new selection
+		expect(
+			computeVisibleSignature(
+				{ ...inputs, openAt: new Date(SAT_14.getTime() + 5 * 60_000) },
+				7,
+				"",
+			),
+		).not.toBe(computeVisibleSignature({ ...inputs, openAt: SAT_14 }, 7, ""));
+		expect(
+			computeVisibleSignature({ ...inputs, hoursReady: false }, 7, ""),
 		).not.toBe(sig);
 		expect(
 			computeVisibleSignature({ ...inputs, mode: "search" }, 7, "1,2"),
