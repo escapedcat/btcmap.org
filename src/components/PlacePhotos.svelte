@@ -2,7 +2,11 @@
 import { tick } from "svelte";
 import { SvelteSet } from "svelte/reactivity";
 
-import type { PlacePhotoSource } from "#lib/analytics.js";
+import type {
+	PlacePhotoAddEntry,
+	PlacePhotoOpenVia,
+	PlacePhotoSource,
+} from "#lib/analytics.js";
 import { trackEvent, trackFailure } from "#lib/analytics.js";
 import { errorStatus } from "#lib/apiError.js";
 import type { AuthedClient } from "#lib/authedApi.js";
@@ -10,6 +14,7 @@ import { authedClient } from "#lib/authedApi.js";
 import type { CurrentUser } from "#lib/currentUser.js";
 import { fetchCurrentUser } from "#lib/currentUser.js";
 import { _ } from "#lib/i18n/index.js";
+import type { PlaceLayout } from "#lib/placeLayout.js";
 import type { StripScrollState } from "#lib/placePhotos.js";
 import {
 	canReorderPhotos,
@@ -17,6 +22,7 @@ import {
 	fetchPlacePhotos,
 	firstUnarrangedIndex,
 	MAX_PHOTOS_PER_PICK,
+	opensInPlace,
 	photoAuthorName,
 	photoPagePath,
 	placePhotoUrl,
@@ -34,27 +40,32 @@ import { errToast, successToast, warningToast } from "#lib/utils.js";
 import HydratingAuthPrompt from "$components/auth/HydratingAuthPrompt.svelte";
 import Icon from "$components/Icon.svelte";
 import LoadingStatus from "$components/LoadingStatus.svelte";
-import LocalTime from "$components/LocalTime.svelte";
+import PlacePhotoLead from "$components/PlacePhotoLead.svelte";
 import PlacePhotoReorder from "$components/PlacePhotoReorder.svelte";
 import PlacePhotoViewer from "$components/PlacePhotoViewer.svelte";
 import Skeleton from "$components/Skeleton.svelte";
+import StripChevron from "$components/StripChevron.svelte";
 
 import type { PlaceImage } from "$types/btcmap-api/PlaceImage";
 
-// Community photo strip for a place: a "Photos N · Add photo" header,
-// exact-ratio thumbnails fetched in parallel at tile size, a full-screen
-// viewer, and a one-row invitation when there are no photos yet (#1469).
+// Community photos for a place (#1469): a "Photos N · Add photo" header over
+// the photos, a full-screen viewer, and a one-row invitation when there are
+// no photos yet. The drawer shows a strip of square thumbnails; the page
+// hands the photos to PlacePhotoLead (#1779).
 type Props = {
 	placeId: number;
 	// Shown in the viewer's caption, so a shared photo says where it is
 	placeName: string;
-	// page: 112px tiles at the photo's ratio, full-bleed on mobile.
-	// drawer: square 88px tiles. Both get scroll chevrons on pointer devices.
-	layout?: "page" | "drawer";
+	// page: PlacePhotoLead. drawer: a strip of square 88px tiles with scroll
+	// chevrons on pointer devices.
+	layout?: PlaceLayout;
 	// Deleted places keep their photos but take no new ones
 	canAdd?: boolean;
 	// Where the photo/add analytics events came from
 	source: PlacePhotoSource;
+	// The page knows from the server whether photos are coming: the skeleton
+	// then holds the lead's size instead of the empty row's
+	expectPhotos?: boolean;
 };
 
 let {
@@ -63,8 +74,10 @@ let {
 	layout = "page",
 	canAdd = true,
 	source,
+	expectPhotos = false,
 }: Props = $props();
 
+// The drawer's tiles, and the viewer's filmstrip
 const tileHeight = $derived(layout === "drawer" ? 88 : 112);
 
 // undefined = loading, [] = none
@@ -73,6 +86,7 @@ let uploading = $state(0);
 let viewerIndex = $state<number | null>(null);
 let fileInput = $state<HTMLInputElement>();
 let strip = $state<HTMLDivElement>();
+let lead = $state<PlacePhotoLead>();
 const tileEls: HTMLAnchorElement[] = $state([]);
 let scrollState = $state<StripScrollState>({
 	canScrollBack: false,
@@ -106,7 +120,6 @@ let highlightAdd = $state(false);
 // Briefly marks whichever add control is on screen after sign-in
 const HIGHLIGHT_ADD_CLASS = "animate-pulse bg-link/10 ring-2 ring-link";
 const loadedIds = new SvelteSet<number>();
-// Hover captions' relative date, in the app's language
 
 // The map drawer reuses this component across merchants, so refetch on
 // every placeId change and drop answers for a place we already left.
@@ -138,15 +151,6 @@ $effect(() => {
 		});
 });
 
-// Keep odd panoramas and tall shots from blowing up the strip; the drawer
-// uses square tiles for an even rhythm in its narrow column
-const tileWidth = (photo: PlaceImage) =>
-	layout === "drawer"
-		? tileHeight
-		: Math.round(
-				tileHeight * Math.min(1.8, Math.max(0.6, photo.width / photo.height)),
-			);
-
 const updateScrollState = () => {
 	if (strip) scrollState = stripScrollState(strip);
 };
@@ -161,12 +165,6 @@ $effect(() => {
 	observer.observe(strip);
 	return () => observer.disconnect();
 });
-
-// The edge fades blend into what's behind the strip: the drawer's white
-// panel, or the page's teal background
-const fadeTo = $derived(
-	layout === "drawer" ? "to-white dark:to-dark" : "to-teal dark:to-dark",
-);
 
 const scrollStrip = (direction: "back" | "forward") => {
 	trackEvent("place_photo_strip_scroll", { source, direction });
@@ -188,19 +186,28 @@ const syncPhotoParam = (imageId: number | null) => {
 	);
 };
 
-const openViewer = (index: number, via: "tile" | "deeplink" = "tile") => {
+// How the open viewer was opened: All photos takes the focus back on close
+let openedVia: PlacePhotoOpenVia = "tile";
+
+const openViewer = (index: number, via: PlacePhotoOpenVia = "tile") => {
 	viewerIndex = index;
+	openedVia = via;
 	trackEvent("place_photo_open", { source, index, via });
 	if (photos?.[index]) syncPhotoParam(photos[index].id);
 };
 
-// Plain left clicks open the viewer in place; modified clicks (new tab or
-// window) stay with the browser. Capture phase, on the element itself, so
-// preventDefault lands before SvelteKit's link router sees the click.
+// Capture phase, on the element itself, so preventDefault lands before
+// SvelteKit's link router sees the click
 const handleTileClick = (event: MouseEvent, index: number) => {
-	if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+	if (!opensInPlace(event)) return;
 	event.preventDefault();
 	openViewer(index);
+};
+
+// The page lead knows which of its tiles are on screen
+const focusTile = (index: number) => {
+	if (layout === "page") lead?.focusPhoto(index);
+	else tileEls[index]?.focus();
 };
 
 // Close the viewer and drop ?photo= from the URL
@@ -210,14 +217,16 @@ const dismissViewer = () => {
 };
 
 // Focus the tile of the photo that was on screen: works for deep-link
-// opens too, and on macOS Safari, where a click doesn't focus the link
+// opens too, and on macOS Safari, where a click doesn't focus the link.
+// Opened from All photos: back to that button, like any dialog's opener.
 const closeViewer = async (index: number) => {
 	// Already reset by a place switch in the reused drawer: the old viewer's
 	// late close must not pull focus to the new place's tiles
 	if (viewerIndex === null) return;
 	dismissViewer();
 	await tick();
-	tileEls[index]?.focus();
+	if (openedVia === "all" && lead?.focusAllPhotos()) return;
+	focusTile(index);
 };
 
 // A photo deleted from the viewer: drop it, close the viewer, and focus the
@@ -230,7 +239,7 @@ const handlePhotoDeleted = async (imageId: number, index: number) => {
 	dismissViewer();
 	await tick();
 	// No photos left: the empty-state add button takes the focus
-	if (photos.length) tileEls[Math.min(index, photos.length - 1)]?.focus();
+	if (photos.length) focusTile(Math.min(index, photos.length - 1));
 	else addButton?.focus();
 };
 
@@ -245,7 +254,7 @@ const openFromDeepLink = (list: PlaceImage[]) => {
 
 // Signed-out users sign in right here instead of leaving for /login, so
 // they stay on the place they wanted to photograph.
-const handleAddClick = (entry: "header" | "empty") => {
+const handleAddClick = (entry: PlacePhotoAddEntry) => {
 	trackEvent("place_photo_add_click", {
 		source,
 		entry,
@@ -260,8 +269,11 @@ const handleAddClick = (entry: "header" | "empty") => {
 // view, focus it and highlight it briefly: then it's one obvious tap away.
 const handleAuthenticated = async () => {
 	await tick();
-	addButton?.scrollIntoView({ block: "nearest", inline: "nearest" });
-	addButton?.focus({ preventScroll: true });
+	// At lg+ the page grid's Add photo is the one on screen
+	if (!lead?.focusAdd()) {
+		addButton?.scrollIntoView({ block: "nearest", inline: "nearest" });
+		addButton?.focus({ preventScroll: true });
+	}
 	highlightAdd = true;
 	setTimeout(() => {
 		highlightAdd = false;
@@ -305,6 +317,7 @@ const undoUpload = async (
 // and pushes them out of view: bring that spot back so the spinner, and then
 // the new photo, are seen
 const showUploadSpot = async () => {
+	if (lead) return lead.showUploadSpot();
 	await tick();
 	if (uploadSpot === 0) {
 		strip?.scrollTo({ left: 0 });
@@ -417,22 +430,25 @@ const handleFiles = async (event: Event) => {
 	{/each}
 {/snippet}
 
+<!-- The edge fade blends into the drawer's white panel behind the strip -->
 {#snippet stripChevron(direction: 'back' | 'forward')}
 	<div
-		class="pointer-events-none absolute inset-y-0 hidden w-12 from-transparent pointer-fine:block {fadeTo} {direction === 'back' ? 'left-0 bg-gradient-to-l' : 'right-0 bg-gradient-to-r'}"
+		class="pointer-events-none absolute inset-y-0 hidden w-12 from-transparent to-white pointer-fine:block dark:to-dark {direction === 'back' ? 'left-0 bg-gradient-to-l' : 'right-0 bg-gradient-to-r'}"
 	></div>
-	<button
-		type="button"
-		onclick={() => scrollStrip(direction)}
-		class="absolute top-1/2 hidden h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-gray-300 bg-white text-primary shadow-md pointer-fine:flex dark:border-white/20 dark:bg-dark dark:text-white {direction === 'back' ? 'left-1' : 'right-1'}"
-		aria-label={$_(direction === 'back' ? 'placePhotos.previousPhotos' : 'placePhotos.morePhotos')}
-	>
-		<Icon w="20" h="20" icon={direction === 'back' ? 'chevron_left' : 'chevron_right'} type="material" />
-	</button>
+	<StripChevron {direction} onclick={() => scrollStrip(direction)} />
 {/snippet}
 
 {#if loadFailed}
 	<!-- Nothing: see loadFailed -->
+{:else if photos === undefined && layout === 'page'}
+	<!-- The size of what's coming: the lead (4:3 across the phone, the grid at
+	     lg+) when the server counted photos, else the empty row -->
+	<LoadingStatus />
+	{#if expectPhotos}
+		<Skeleton class="-mx-4 block aspect-[4/3] max-h-[28rem] lg:mx-0 lg:aspect-auto lg:h-[408px] lg:max-h-none lg:rounded-xl" />
+	{:else}
+		<Skeleton class="block h-16 rounded-2xl" />
+	{/if}
 {:else if photos === undefined}
 	<div
 		class="flex gap-2 overflow-hidden"
@@ -444,8 +460,19 @@ const handleFiles = async (event: Event) => {
 		{/each}
 	</div>
 {:else if photos.length || uploading}
-	<section aria-labelledby="place-photos-{placeId}-{layout}">
-		<div class="mb-2 flex items-center justify-between gap-3">
+	<!-- The page's lead photo comes first: below lg the header moves under it
+	     (the page puts the photos at the top), at lg+ the grid carries Add photo
+	     and the count (All photos), so the header stays only to offer Reorder -->
+	<!-- The page wraps the photos in its own "Photos" region, so a second
+	     region here would only repeat it; the drawer has none -->
+	<svelte:element
+		this={layout === 'page' ? 'div' : 'section'}
+		aria-labelledby={layout === 'page' ? undefined : `place-photos-${placeId}-${layout}`}
+		class={layout === 'page' ? 'flex flex-col' : undefined}
+	>
+		<div
+			class="mb-2 flex items-center justify-between gap-3 {layout === 'page' && photos.length ? `max-lg:order-last max-lg:mt-2 max-lg:mb-0 ${showReorder ? '' : 'lg:hidden'}` : ''}"
+		>
 			<span
 				id="place-photos-{placeId}-{layout}"
 				class="flex items-baseline gap-1.5 text-xs text-mapLabel dark:text-white/70"
@@ -469,7 +496,7 @@ const handleFiles = async (event: Event) => {
 						bind:this={addButton}
 						type="button"
 						onclick={() => handleAddClick('header')}
-						class="-mx-2 -my-1.5 flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-semibold text-link transition-colors hover:bg-link/10 {highlightAdd ? HIGHLIGHT_ADD_CLASS : ''}"
+						class="-mx-2 -my-1.5 flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-semibold text-link transition-colors hover:bg-link/10 {highlightAdd ? HIGHLIGHT_ADD_CLASS : ''} {layout === 'page' && photos.length ? 'lg:hidden' : ''}"
 					>
 						<Icon w="20" h="20" icon="add_a_photo" type="material" />
 						{$_('placePhotos.add')}
@@ -478,82 +505,90 @@ const handleFiles = async (event: Event) => {
 			{/if}
 		</div>
 
-		<!-- The page strip bleeds to the screen edge below lg; the bleed sits on
-		     this wrapper so the chevrons and fades line up with the strip's edges -->
-		<div class="relative {layout === 'page' ? '-mx-4 lg:mx-0' : ''}">
-			<div
-				bind:this={strip}
-				onscroll={updateScrollState}
-				class="flex snap-x gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden {layout === 'page' ? 'scroll-px-4 px-4 lg:scroll-px-0 lg:px-0' : ''}"
-				style:--tile="{tileHeight}px"
-			>
-				<!-- role="list": Tailwind's list-style: none makes Safari/VoiceOver drop
-				     the implicit list role, and with it "list, 6 items" -->
-				<ul role="list" class="flex gap-2">
-					{#each photos as photo, i (photo.id)}
-						{#if i === uploadSpot}
+		{#if layout === 'page'}
+			<PlacePhotoLead
+				bind:this={lead}
+				{placeId}
+				{photos}
+				{uploading}
+				{uploadSpot}
+				{canAdd}
+				highlightClass={highlightAdd ? HIGHLIGHT_ADD_CLASS : ''}
+				{source}
+				onOpen={openViewer}
+				onAdd={() => handleAddClick('grid')}
+			/>
+		{:else}
+			<!-- The wrapper lines the chevrons and fades up with the strip's edges -->
+			<div class="relative">
+				<div
+					bind:this={strip}
+					onscroll={updateScrollState}
+					class="flex snap-x gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+					style:--tile="{tileHeight}px"
+				>
+					<!-- role="list": Tailwind's list-style: none makes Safari/VoiceOver drop
+					     the implicit list role, and with it "list, 6 items" -->
+					<ul role="list" class="flex gap-2">
+						{#each photos as photo, i (photo.id)}
+							{#if i === uploadSpot}
+								{@render uploadPlaceholders()}
+							{/if}
+							<li class="shrink-0 snap-start">
+								<!-- A link: the tile has a real URL (the merchant page with this
+								     photo open), so new-tab clicks and "Copy link" just work;
+								     plain clicks open the viewer in place -->
+								<a
+									href={photoPagePath(placeId, photo.id)}
+									bind:this={tileEls[i]}
+									onclickcapture={(event) => handleTileClick(event, i)}
+									class="group relative block size-(--tile) overflow-hidden rounded-xl bg-link/50 focus-visible:ring-2 focus-visible:ring-link dark:bg-white/10 {loadedIds.has(photo.id) ? '' : 'animate-pulse'}"
+									aria-haspopup="dialog"
+								>
+									<!-- The alt names the link: it survives translation tools and
+									     shows if the image fails -->
+									<img
+										src={placePhotoUrl(placeId, photo.id, { h: tileHeight * 2 })}
+										alt={$_('placePhotos.photoAlt', { values: { n: i + 1, total: photos.length } })}
+										loading="lazy"
+										decoding="async"
+										referrerpolicy="no-referrer"
+										onload={() => loadedIds.add(photo.id)}
+										onerror={() => loadedIds.add(photo.id)}
+										class="h-full w-full object-cover transition-opacity duration-300 {loadedIds.has(photo.id) ? 'opacity-100' : 'opacity-0'}"
+									/>
+									<!-- Hover/focus caption, like the viewer's credit line. aria-hidden:
+									     the alt already names the link -->
+									<span
+										aria-hidden="true"
+										class="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-2 pt-4 pb-1.5 text-[11px] leading-tight text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+									>
+										<!-- The uploader's name alone: 88px squares have no room for
+										     "Photo by …" or the date -->
+										<span class="block truncate font-semibold">
+											{photoAuthorName(photo) ?? $_('placePhotos.communityPhoto')}
+										</span>
+									</span>
+								</a>
+							</li>
+						{/each}
+						{#if uploadSpot === photos.length}
 							{@render uploadPlaceholders()}
 						{/if}
-						<li class="shrink-0 snap-start">
-							<!-- A link: the tile has a real URL (the merchant page with this
-							     photo open), so new-tab clicks and "Copy link" just work;
-							     plain clicks open the viewer in place -->
-							<a
-								href={photoPagePath(placeId, photo.id)}
-								bind:this={tileEls[i]}
-								onclickcapture={(event) => handleTileClick(event, i)}
-								class="group relative block h-(--tile) overflow-hidden rounded-xl bg-link/50 focus-visible:ring-2 focus-visible:ring-link dark:bg-white/10 {loadedIds.has(photo.id) ? '' : 'animate-pulse'}"
-								style:width="{tileWidth(photo)}px"
-								aria-haspopup="dialog"
-							>
-								<!-- The alt names the button: it survives translation tools and
-								     shows if the image fails -->
-								<img
-									src={placePhotoUrl(placeId, photo.id, { h: tileHeight * 2 })}
-									alt={$_('placePhotos.photoAlt', { values: { n: i + 1, total: photos.length } })}
-									loading="lazy"
-									decoding="async"
-									referrerpolicy="no-referrer"
-									onload={() => loadedIds.add(photo.id)}
-									onerror={() => loadedIds.add(photo.id)}
-									class="h-full w-full object-cover transition-opacity duration-300 {loadedIds.has(photo.id) ? 'opacity-100' : 'opacity-0'}"
-								/>
-								<!-- Hover/focus caption, like the viewer's credit line. aria-hidden:
-								     the alt already names the link -->
-								<span
-									aria-hidden="true"
-									class="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-2 pt-4 pb-1.5 text-[11px] leading-tight text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
-								>
-									<!-- The uploader's name alone: portrait tiles on the page and the
-									     drawer's 88px squares have no room for "Photo by …" -->
-									<span class="block truncate font-semibold">
-										{photoAuthorName(photo) ?? $_('placePhotos.communityPhoto')}
-									</span>
-									{#if layout === 'page'}
-										<span class="block truncate text-white/80">
-											<LocalTime timestamp={photo.created_at} relative />
-										</span>
-									{/if}
-								</span>
-							</a>
-						</li>
-					{/each}
-					{#if uploadSpot === photos.length}
-						{@render uploadPlaceholders()}
-					{/if}
-				</ul>
-			</div>
+					</ul>
+				</div>
 
-			<!-- Pointer devices only: touch users swipe, and a fade over a
-			     swipeable strip would just hide part of a photo -->
-			{#if scrollState.canScrollBack}
-				{@render stripChevron('back')}
-			{/if}
-			{#if scrollState.canScrollForward}
-				{@render stripChevron('forward')}
-			{/if}
-		</div>
-	</section>
+				<!-- Pointer devices only: touch users swipe, and a fade over a
+				     swipeable strip would just hide part of a photo -->
+				{#if scrollState.canScrollBack}
+					{@render stripChevron('back')}
+				{/if}
+				{#if scrollState.canScrollForward}
+					{@render stripChevron('forward')}
+				{/if}
+			</div>
+		{/if}
+	</svelte:element>
 {:else if canAdd}
 	<button
 		bind:this={addButton}
