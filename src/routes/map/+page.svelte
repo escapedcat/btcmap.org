@@ -52,7 +52,7 @@ import {
 	pinIconImageExpression,
 	pinVariantFor,
 } from "#lib/map/maplibreSprites.js";
-import { OPEN_NOW_STEP_MS, openNowAt } from "#lib/map/openNowFilter.js";
+import { applyOpenNowFilter, prepareOpenNow } from "#lib/map/openNowFilter.js";
 import {
 	applyPaymentMethodFilter,
 	parsePaymentMethodsParam,
@@ -564,10 +564,15 @@ const updateMerchantList = (opts?: { force?: boolean }) => {
 					listed,
 					get(merchantList).verifiedWithinYears,
 				);
+				const paid = activePaymentMethods
+					? applyPaymentMethodFilter(windowed, activePaymentMethods).matched
+					: windowed;
+				// ...and the open-now filter after it, as the pipeline runs them
+				const openNowAt = get(openingHoursLoaded)
+					? get(merchantList).openNowAt
+					: null;
 				issueCounts = countIssuesByCode(
-					activePaymentMethods
-						? applyPaymentMethodFilter(windowed, activePaymentMethods).matched
-						: windowed,
+					openNowAt ? applyOpenNowFilter(paid, openNowAt).matched : paid,
 				);
 				listed = listed.filter((p) => placeMatchesIssueCodes(p, issueCodes));
 			}
@@ -653,31 +658,32 @@ const applyVerifiedFilter = async (years: VerifiedFilterYears) => {
 	updateMerchantList({ force: true });
 };
 
-// The "Open now" filter: switch it, load the hours on first use (the menu
-// shows a spinner meanwhile; a no-op once loaded), then refresh the list.
-// Markers and list gate on openingHoursLoaded, so nothing hides before then.
+// The "Open now" filter. Switching it on loads the hours on first use and
+// reads them ahead (prepareOpenNow, in slices), all while the menu shows its
+// spinner, so the pins' first pass only judges. If the hours can't be had,
+// the switch goes back off and says so rather than claiming a filter that
+// filters nothing.
 const applyOpenNow = async (enabled: boolean) => {
+	if (enabled) {
+		await ensureOpeningHours();
+		if (!get(openingHoursLoaded)) {
+			errToast(get(_)("openNowFilter.loadFailed"));
+			return;
+		}
+		await prepareOpenNow(get(places));
+	}
 	merchantList.setOpenNow(enabled);
-	openNowClock = Date.now();
-	if (enabled) await ensureOpeningHours();
 	updateMerchantList({ force: true });
 };
 
-// "Now" for the open-now filter, moved on once a minute while it is on. Pins
-// and list re-filter only when it crosses a step (OPEN_NOW_STEP_MS), so
-// places drop off as they close without anyone touching the map.
-let openNowClock = Date.now();
+// Moves the filter's moment on once a minute while it is on; the store only
+// changes, and the list refreshes, when a 5-minute step is crossed, so places
+// drop off as they close without anyone touching the map.
 const openNowTimer =
 	typeof window === "undefined"
 		? undefined
 		: setInterval(() => {
-				if (!get(merchantList).openNow) return;
-				const now = Date.now();
-				const crossed =
-					Math.floor(now / OPEN_NOW_STEP_MS) !==
-					Math.floor(openNowClock / OPEN_NOW_STEP_MS);
-				openNowClock = now;
-				if (crossed) updateMerchantList({ force: true });
+				if (merchantList.tickOpenNow()) updateMerchantList({ force: true });
 			}, 60_000);
 
 // MerchantListPanel callbacks — see /map/+page.svelte for the prod
@@ -887,8 +893,8 @@ $: if (map && styleLoaded && $places) {
 		paymentMethods,
 		paymentsReady: paymentMethods == null || inSearch || $paymentTagsLoaded,
 		// "Open now" applies in search mode too; only the bulk feed waits for
-		// the hours. openNowClock moves "now" on while the filter is on.
-		openAt: openNowAt($merchantList.openNow, openNowClock),
+		// the hours. The store's moment moves on with tickOpenNow.
+		openAt: $merchantList.openNowAt,
 		hoursReady: !$merchantList.openNow || inSearch || $openingHoursLoaded,
 	};
 	const renderSig = [

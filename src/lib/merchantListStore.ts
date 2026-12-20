@@ -8,7 +8,7 @@ import type { CategoryCounts, CategoryKey } from "#lib/categoryMapping.js";
 import { createEmptyCategoryCounts } from "#lib/categoryMapping.js";
 import { MERCHANT_LIST_MAX_ITEMS } from "#lib/constants.js";
 import { _ } from "#lib/i18n/index.js";
-import { applyOpenNowFilter, openNowAt } from "#lib/map/openNowFilter.js";
+import { applyOpenNowFilter, openNowStep } from "#lib/map/openNowFilter.js";
 import type {
 	PaymentMethod,
 	PaymentTaggedPlace,
@@ -101,6 +101,10 @@ export type MerchantListState = {
 	// now" would be stale by the next visit, and would make every map load,
 	// the drawer link included, fetch the hours.
 	openNow: boolean;
+	// The moment the filter judges against while on (null while off): the
+	// start of the current 5-minute step, moved on by tickOpenNow. Every path
+	// reads this one value, so pins, lists and counts judge the same moment.
+	openNowAt: Date | null;
 	// How many places the open-now filter dropped for having no hours it
 	// could read, written by the same paths as unknownPaymentCount.
 	unknownHoursCount: number;
@@ -140,8 +144,42 @@ const initialState: MerchantListState = {
 	paymentMethods: null,
 	unknownPaymentCount: 0,
 	openNow: false,
+	openNowAt: null,
 	unknownHoursCount: 0,
 };
+
+// Set the open-now moment. As with setVerifiedFilter, search mode
+// recomputes its chip counts here from the same selection the panel renders;
+// the page's forced update owns the nearby list.
+function withOpenNowAt(
+	state: MerchantListState,
+	openNowAt: Date | null,
+): MerchantListState {
+	if (state.mode !== "search" || state.searchResults.length === 0) {
+		return { ...state, openNowAt };
+	}
+	const { counts, effectiveCategory } = selectVisiblePlaces({
+		places: state.searchResults,
+		mode: "search",
+		category: state.selectedCategory,
+		recency: state.verifiedWithinYears,
+		recencyReady: true,
+		boostsOnly: false,
+		issueCodes: null,
+		issuesReady: true,
+		paymentMethods: state.paymentMethods,
+		paymentsReady: true,
+		// Search rows carry their hours natively
+		openAt: openNowAt,
+		hoursReady: true,
+	});
+	return {
+		...state,
+		openNowAt,
+		categoryCounts: counts,
+		selectedCategory: effectiveCategory,
+	};
+}
 
 // Helper function to reset category state
 function resetCategoryState<T extends MerchantListState>(state: T): T {
@@ -268,7 +306,7 @@ function createMerchantListStore() {
 		// Counts come from the shared pipeline on the recency-filtered set;
 		// the panel renders the same pipeline's selection
 		// (filteredSearchResults), so chips and rows can never disagree.
-		const { verifiedWithinYears, paymentMethods, openNow } = get(store);
+		const { verifiedWithinYears, paymentMethods, openNowAt } = get(store);
 		const { counts: categoryCounts } = selectVisiblePlaces({
 			places: sortedResults,
 			mode: "search",
@@ -282,7 +320,7 @@ function createMerchantListStore() {
 			paymentMethods,
 			paymentsReady: true,
 			// ...and the opening hours
-			openAt: openNowAt(openNow),
+			openAt: openNowAt,
 			hoursReady: true,
 		});
 		update((state) => ({
@@ -453,8 +491,12 @@ function createMerchantListStore() {
 		// that filter and counts the unknowns it drops (#1423), and it can only
 		// count what it is given.
 		setMerchants(merchants: Place[], centerLat?: number, centerLon?: number) {
-			const { selectedCategory, verifiedWithinYears, paymentMethods, openNow } =
-				get(store);
+			const {
+				selectedCategory,
+				verifiedWithinYears,
+				paymentMethods,
+				openNowAt,
+			} = get(store);
 			// The shared pipeline applies the recency window (gated on the lazy
 			// dates being loaded, matching the markers), computes chip counts on
 			// the pre-category set, and applies the auto-reset rule — one
@@ -480,8 +522,8 @@ function createMerchantListStore() {
 				paymentsReady: paymentMethods == null || get(paymentTagsLoaded),
 				// Same for the hours, which the bulk feed lacks until
 				// ensureOpeningHours lands
-				openAt: openNowAt(openNow),
-				hoursReady: !openNow || get(openingHoursLoaded),
+				openAt: openNowAt,
+				hoursReady: openNowAt == null || get(openingHoursLoaded),
 			});
 
 			const sorted = sortMerchants(
@@ -541,7 +583,7 @@ function createMerchantListStore() {
 					selectedCategory,
 					verifiedWithinYears,
 					paymentMethods,
-					openNow,
+					openNowAt,
 				} = get(store);
 				const {
 					selection,
@@ -569,8 +611,8 @@ function createMerchantListStore() {
 					paymentsReady: paymentMethods == null || get(paymentTagsLoaded),
 					// Radius rows carry their hours, but the gate mirrors the
 					// pins' for the same reason
-					openAt: openNowAt(openNow),
-					hoursReady: !openNow || get(openingHoursLoaded),
+					openAt: openNowAt,
+					hoursReady: openNowAt == null || get(openingHoursLoaded),
 				});
 
 				// Check if we should hide results (too many at low zoom)
@@ -658,7 +700,7 @@ function createMerchantListStore() {
 			// One snapshot so the fields param and the post-response filter can
 			// never disagree; a mid-flight filter change re-invokes this method,
 			// which aborts the stale request above.
-			const { verifiedWithinYears, paymentMethods, openNow } = get(store);
+			const { verifiedWithinYears, paymentMethods, openNowAt } = get(store);
 			// The badge narrows by payment only while the pins do (same
 			// readiness flag): before the tag enrichment lands — or after it
 			// failed — the markers show everything, and a narrowed count over
@@ -667,7 +709,7 @@ function createMerchantListStore() {
 				? paymentMethods
 				: null;
 			// Same for the open-now filter and its hours
-			const openAt = get(openingHoursLoaded) ? openNowAt(openNow) : null;
+			const openAt = get(openingHoursLoaded) ? openNowAt : null;
 			// Widen the lean payload with exactly the fields the active filters
 			// need: verified_at for the recency window, the payment tags for
 			// the ?onchain&lightning&nfc embed filter (#1269).
@@ -719,7 +761,7 @@ function createMerchantListStore() {
 				const latest = get(store);
 				if (
 					latest.verifiedWithinYears !== verifiedWithinYears ||
-					latest.openNow !== openNow
+					latest.openNowAt !== openNowAt
 				) {
 					update((state) => ({ ...state, isLoadingList: false }));
 					return;
@@ -866,7 +908,7 @@ function createMerchantListStore() {
 						paymentMethods: state.paymentMethods,
 						// Search rows carry the payment tags natively (LIST_ITEM).
 						paymentsReady: true,
-						openAt: openNowAt(state.openNow),
+						openAt: state.openNowAt,
 						hoursReady: true,
 					});
 					return {
@@ -880,36 +922,26 @@ function createMerchantListStore() {
 			});
 		},
 
-		// Switch the "Open now" filter. Session-only (see openNow). As with
-		// setVerifiedFilter, search mode recomputes its chip counts here; the
-		// page's forced update owns the nearby list.
+		// Switch the "Open now" filter. Session-only (see openNow).
 		setOpenNow(enabled: boolean) {
-			update((state) => {
-				if (state.mode === "search" && state.searchResults.length > 0) {
-					const { counts, effectiveCategory } = selectVisiblePlaces({
-						places: state.searchResults,
-						mode: "search",
-						category: state.selectedCategory,
-						recency: state.verifiedWithinYears,
-						recencyReady: true,
-						boostsOnly: false,
-						issueCodes: null,
-						issuesReady: true,
-						paymentMethods: state.paymentMethods,
-						paymentsReady: true,
-						// Search rows carry their hours natively
-						openAt: openNowAt(enabled),
-						hoursReady: true,
-					});
-					return {
-						...state,
-						openNow: enabled,
-						categoryCounts: counts,
-						selectedCategory: effectiveCategory,
-					};
-				}
-				return { ...state, openNow: enabled };
-			});
+			update((state) =>
+				withOpenNowAt(
+					{ ...state, openNow: enabled },
+					enabled ? openNowStep() : null,
+				),
+			);
+		},
+
+		// Move the open-now filter's moment on to the current step. The page
+		// calls this on a timer; true when the step changed, so it refreshes
+		// the nearby list (search mode recounts here).
+		tickOpenNow(): boolean {
+			const state = get(store);
+			if (!state.openNow) return false;
+			const at = openNowStep();
+			if (state.openNowAt?.getTime() === at.getTime()) return false;
+			update((current) => withOpenNowAt(current, at));
+			return true;
 		},
 
 		// Seed the ?onchain&lightning&nfc embed filter (#1269). Session-only:

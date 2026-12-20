@@ -412,6 +412,62 @@ describe("merchantListStore", () => {
 
 		it("starts off", () => {
 			expect(get(merchantList).openNow).toBe(false);
+			expect(get(merchantList).openNowAt).toBeNull();
+		});
+
+		it("judges the start of the current step while on", () => {
+			vi.useFakeTimers();
+			try {
+				vi.setSystemTime(new Date(2026, 11, 19, 14, 3));
+				merchantList.setOpenNow(true);
+				expect(get(merchantList).openNowAt).toEqual(
+					new Date(2026, 11, 19, 14, 0),
+				);
+				merchantList.setOpenNow(false);
+				expect(get(merchantList).openNowAt).toBeNull();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it("tickOpenNow moves the moment on only when the step changes", () => {
+			vi.useFakeTimers();
+			try {
+				vi.setSystemTime(new Date(2026, 11, 19, 14, 1));
+				expect(merchantList.tickOpenNow()).toBe(false); // filter off
+				merchantList.setOpenNow(true);
+				vi.setSystemTime(new Date(2026, 11, 19, 14, 4));
+				expect(merchantList.tickOpenNow()).toBe(false);
+				vi.setSystemTime(new Date(2026, 11, 19, 14, 6));
+				expect(merchantList.tickOpenNow()).toBe(true);
+				expect(get(merchantList).openNowAt).toEqual(
+					new Date(2026, 11, 19, 14, 5),
+				);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it("tickOpenNow recounts the search chips as places close", () => {
+			vi.useFakeTimers();
+			try {
+				vi.setSystemTime(new Date(2026, 11, 19, 14, 2));
+				merchantList.openWithSearchResults("kiosk", [
+					createMockPlace({
+						id: 1,
+						icon: "restaurant",
+						opening_hours: "Sa 14:00-14:05",
+					}),
+					createMockPlace({ id: 2, icon: "restaurant", opening_hours: "24/7" }),
+				]);
+				merchantList.setOpenNow(true);
+				expect(get(merchantList).categoryCounts.all).toBe(2);
+				vi.setSystemTime(new Date(2026, 11, 19, 14, 6));
+				merchantList.tickOpenNow();
+				expect(get(merchantList).categoryCounts.all).toBe(1);
+			} finally {
+				vi.useRealTimers();
+			}
 		});
 
 		it("setMerchants stays unfiltered until the hours are ready", () => {
@@ -437,6 +493,8 @@ describe("merchantListStore", () => {
 
 			await merchantList.fetchAndReplaceList({ lat: 0, lon: 0 }, 10);
 
+			// The radius rows must be asked for their hours
+			expect((api.get as Mock).mock.calls[0][0]).toContain("opening_hours");
 			const state = get(merchantList);
 			expect(state.merchants.map((p) => p.id)).toEqual([1]);
 			expect(state.unknownHoursCount).toBe(1);

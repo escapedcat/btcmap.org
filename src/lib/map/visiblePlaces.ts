@@ -63,7 +63,8 @@ export type VisibleSelectionInputs = {
 	// rows (search / radius LIST_ITEM) carry the tags natively and pass true.
 	paymentsReady: boolean;
 	// The map's "Open now" filter: null when off; otherwise the moment to
-	// judge against, rounded to its step by openNowAt so every caller agrees.
+	// judge against, the merchant list store's openNowAt, so every caller
+	// judges the same step.
 	// Applies in search mode too: a visitor who asked for open places wants
 	// only those, whatever they searched for.
 	openAt: Date | null;

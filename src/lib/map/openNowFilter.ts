@@ -10,23 +10,40 @@ import type { Place } from "#lib/types.js";
 
 export type OpenNowState = boolean | "unknown";
 
-// How often "now" moves on: every caller rounds to the same step, so pins,
+// How often "now" moves on: the merchant list store holds one step, so pins,
 // list and counts agree, and the memo below holds for a whole step
 export const OPEN_NOW_STEP_MS = 5 * 60_000;
 
-// The moment the filter judges against, or null while it is off
-export const openNowAt = (enabled: boolean, now = Date.now()): Date | null =>
-	enabled
-		? new Date(Math.floor(now / OPEN_NOW_STEP_MS) * OPEN_NOW_STEP_MS)
-		: null;
+// The moment the filter judges against: the start of the current step
+export const openNowStep = (now = Date.now()): Date =>
+	new Date(Math.floor(now / OPEN_NOW_STEP_MS) * OPEN_NOW_STEP_MS);
 
 // Only sun-time rules depend on where the place is; every other value reads
 // the same anywhere, so it is memoised by the string alone
-const SUN_RULE = /\b(sunrise|sunset|dawn|dusk)\b/;
+const SUN_RULE = /\b(sunrise|sunset|dawn|dusk)\b/i;
 
 type Reading = ReturnType<typeof readOpeningHours>;
-const readings = new Map<string, Reading>();
-const judged = new Map<string, { at: number; state: OpenNowState }>();
+// Parsed hours by memo key, and the last state judged for each
+const parsedHours = new Map<string, Reading>();
+const judgedStates = new Map<string, { at: number; state: OpenNowState }>();
+
+const memoKey = (hours: string, coords: Coords) =>
+	// Two decimals (about 1 km) is far closer than sun times change
+	SUN_RULE.test(hours)
+		? `${hours}@${coords.lat.toFixed(2)},${coords.lon.toFixed(2)}`
+		: hours;
+
+// With coordinates, as the pill reads them: holiday rules then read as
+// unknown in both. Without sun times the position changes nothing else, so
+// the first place's reading serves every other.
+const parse = (hours: string, coords: Coords, key: string): Reading => {
+	let reading = parsedHours.get(key);
+	if (reading === undefined) {
+		reading = readOpeningHours(hours, coords);
+		parsedHours.set(key, reading);
+	}
+	return reading;
+};
 
 export const isOpenNow = (
 	hours: string | undefined,
@@ -34,23 +51,12 @@ export const isOpenNow = (
 	at: Date,
 ): OpenNowState => {
 	if (!hours?.trim()) return "unknown";
-	const sunBound = SUN_RULE.test(hours);
-	// Two decimals (about 1 km) is far closer than sun times change
-	const key = sunBound
-		? `${hours}@${coords.lat.toFixed(2)},${coords.lon.toFixed(2)}`
-		: hours;
+	const key = memoKey(hours, coords);
 	const time = at.getTime();
-	const cached = judged.get(key);
+	const cached = judgedStates.get(key);
 	if (cached?.at === time) return cached.state;
 
-	let reading = readings.get(key);
-	if (reading === undefined) {
-		// With coordinates, as the pill reads them: holiday rules then read as
-		// unknown in both. Without sun times the position changes nothing
-		// else, so the first place's reading serves every other.
-		reading = readOpeningHours(hours, coords);
-		readings.set(key, reading);
-	}
+	const reading = parse(hours, coords, key);
 	let state: OpenNowState = "unknown";
 	if (reading) {
 		try {
@@ -59,8 +65,29 @@ export const isOpenNow = (
 			state = "unknown";
 		}
 	}
-	judged.set(key, { at: time, state });
+	judgedStates.set(key, { at: time, state });
 	return state;
+};
+
+// Parsing is the expensive part: about 9,000 distinct strings take a few
+// hundred ms on a laptop, several times that on a phone. Read them all ahead,
+// in slices that hand the main thread back between them, so the first pass
+// over the pins after switching the filter on only judges.
+export const prepareOpenNow = async (
+	places: Pick<Place, "opening_hours" | "lat" | "lon">[],
+	sliceMs = 25,
+): Promise<void> => {
+	let sliceStart = performance.now();
+	for (const place of places) {
+		const hours = place.opening_hours;
+		if (!hours?.trim()) continue;
+		const coords = { lat: place.lat, lon: place.lon };
+		parse(hours, coords, memoKey(hours, coords));
+		if (performance.now() - sliceStart > sliceMs) {
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			sliceStart = performance.now();
+		}
+	}
 };
 
 // The pipeline's pass, shaped like applyPaymentMethodFilter: the places open

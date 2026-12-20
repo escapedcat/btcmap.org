@@ -337,7 +337,8 @@
 	"openNowFilter": {
 		"title": "Abierto ahora",
 		"label": "Solo lugares abiertos ahora",
-		"unknownHidden": "{count, plural, one {Aquí no hay nada abierto ahora mismo. # lugar no tiene horario registrado.} other {Aquí no hay nada abierto ahora mismo. # lugares no tienen horario registrado.}}"
+		"unknownHidden": "{count, plural, one {Aquí no hay nada abierto ahora mismo. # lugar no tiene horario registrado.} other {Aquí no hay nada abierto ahora mismo. # lugares no tienen horario registrado.}}",
+		"loadFailed": "No se pudieron cargar los horarios. Inténtalo de nuevo."
 	},
 	"payment": {
 		"methods": "Métodos de Pago",

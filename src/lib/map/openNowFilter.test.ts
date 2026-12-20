@@ -4,7 +4,8 @@ import {
 	applyOpenNowFilter,
 	isOpenNow,
 	OPEN_NOW_STEP_MS,
-	openNowAt,
+	openNowStep,
+	prepareOpenNow,
 } from "#lib/map/openNowFilter.js";
 
 // Hamburg, for the sun-time rules
@@ -59,18 +60,48 @@ describe("isOpenNow", () => {
 	});
 });
 
-describe("openNowAt", () => {
-	it("is null while the filter is off", () => {
-		expect(openNowAt(false, SAT_14.getTime())).toBeNull();
+describe("openNowStep", () => {
+	it("rounds the time down to its step, so every caller agrees", () => {
+		const a = openNowStep(SAT_14.getTime() + 1_000);
+		const b = openNowStep(SAT_14.getTime() + OPEN_NOW_STEP_MS - 1);
+		expect(a.getTime()).toBe(b.getTime());
+		expect(openNowStep(SAT_14.getTime() + OPEN_NOW_STEP_MS).getTime()).toBe(
+			a.getTime() + OPEN_NOW_STEP_MS,
+		);
+	});
+});
+
+describe("prepareOpenNow", () => {
+	it("reads hours ahead, handing the thread back between slices", async () => {
+		const places = Array.from({ length: 50 }, (_, i) => ({
+			opening_hours: `Mo-Sa 09:00-${String(15 + (i % 8))}:${String(i).padStart(2, "0")}`,
+			...COORDS,
+		}));
+		// A zero budget yields after every place
+		await prepareOpenNow(places, 0);
+		expect(isOpenNow(places[0].opening_hours, COORDS, SAT_14)).toBe(true);
 	});
 
-	it("rounds the time down to its step, so every caller agrees", () => {
-		const a = openNowAt(true, SAT_14.getTime() + 1_000);
-		const b = openNowAt(true, SAT_14.getTime() + OPEN_NOW_STEP_MS - 1);
-		expect(a?.getTime()).toBe(b?.getTime());
-		expect(
-			openNowAt(true, SAT_14.getTime() + OPEN_NOW_STEP_MS)?.getTime(),
-		).toBe((a?.getTime() ?? 0) + OPEN_NOW_STEP_MS);
+	it("skips places without hours", async () => {
+		await expect(
+			prepareOpenNow([{ opening_hours: undefined, ...COORDS }]),
+		).resolves.toBeUndefined();
+	});
+});
+
+describe("isOpenNow memo", () => {
+	it("judges the same string again at a new step", () => {
+		const hours = "Sa 14:00-14:05";
+		expect(isOpenNow(hours, COORDS, new Date(2026, 11, 19, 14, 0))).toBe(true);
+		// Same string, next step: not the cached answer
+		expect(isOpenNow(hours, COORDS, new Date(2026, 11, 19, 14, 5))).toBe(false);
+	});
+
+	it("keys sun-time rules on the place, in any letter case", () => {
+		const north = { lat: 69.65, lon: 18.96 }; // Tromsø: no sunrise in December
+		const at = new Date(2026, 11, 19, 12, 0);
+		expect(isOpenNow("Sunrise-Sunset", COORDS, at)).toBe(true);
+		expect(isOpenNow("Sunrise-Sunset", north, at)).not.toBe(true);
 	});
 });
 

@@ -11,7 +11,6 @@ import { createDrawerGestureController } from "#lib/drawerGestureController.js";
 import { trapTab } from "#lib/focusTrap.js";
 import { _ } from "#lib/i18n/index.js";
 import { deriveNearbyListStatus } from "#lib/map/nearbyListStatus.js";
-import { openNowAt } from "#lib/map/openNowFilter.js";
 import type { ZoomBehavior } from "#lib/map/viewport.js";
 import { selectVisiblePlaces } from "#lib/map/visiblePlaces.js";
 import { merchantDrawer } from "#lib/merchantDrawerStore.js";
@@ -394,7 +393,7 @@ $: searchSelection = selectVisiblePlaces({
 	paymentMethods,
 	paymentsReady: true,
 	// ...and their opening hours
-	openAt: openNowAt($merchantList.openNow),
+	openAt: $merchantList.openNowAt,
 	hoursReady: true,
 });
 $: filteredSearchResults = searchSelection.selection;
