@@ -52,6 +52,7 @@ import {
 	pinIconImageExpression,
 	pinVariantFor,
 } from "#lib/map/maplibreSprites.js";
+import { OPEN_NOW_STEP_MS, openNowAt } from "#lib/map/openNowFilter.js";
 import {
 	applyPaymentMethodFilter,
 	parsePaymentMethodsParam,
@@ -85,6 +86,7 @@ import {
 import { mapTabTitle } from "#lib/placeName.js";
 import { savedPlaceIds } from "#lib/session.js";
 import {
+	openingHoursLoaded,
 	paymentTagsLoaded,
 	places,
 	placesById,
@@ -93,7 +95,11 @@ import {
 	placesLoadingStatus,
 	verifiedDatesLoaded,
 } from "#lib/store.js";
-import { ensurePaymentMethods, ensureVerifiedDates } from "#lib/sync/places.js";
+import {
+	ensureOpeningHours,
+	ensurePaymentMethods,
+	ensureVerifiedDates,
+} from "#lib/sync/places.js";
 import { syncErrorToast } from "#lib/syncErrorToast.js";
 import { theme } from "#lib/theme.js";
 import type { Place } from "#lib/types.js";
@@ -649,6 +655,33 @@ const applyVerifiedFilter = async (years: VerifiedFilterYears) => {
 	updateMerchantList({ force: true });
 };
 
+// The "Open now" filter: switch it, load the hours on first use (the menu
+// shows a spinner meanwhile; a no-op once loaded), then refresh the list.
+// Markers and list gate on openingHoursLoaded, so nothing hides before then.
+const applyOpenNow = async (enabled: boolean) => {
+	merchantList.setOpenNow(enabled);
+	openNowClock = Date.now();
+	if (enabled) await ensureOpeningHours();
+	updateMerchantList({ force: true });
+};
+
+// "Now" for the open-now filter, moved on once a minute while it is on. Pins
+// and list re-filter only when it crosses a step (OPEN_NOW_STEP_MS), so
+// places drop off as they close without anyone touching the map.
+let openNowClock = Date.now();
+const openNowTimer =
+	typeof window === "undefined"
+		? undefined
+		: setInterval(() => {
+				if (!get(merchantList).openNow) return;
+				const now = Date.now();
+				const crossed =
+					Math.floor(now / OPEN_NOW_STEP_MS) !==
+					Math.floor(openNowClock / OPEN_NOW_STEP_MS);
+				openNowClock = now;
+				if (crossed) updateMerchantList({ force: true });
+			}, 60_000);
+
 // MerchantListPanel callbacks — see /map/+page.svelte for the prod
 // equivalents. Camera moves do NOT account for the panel width yet; for
 // the first cut the merchant gets centered in the full viewport and may
@@ -855,6 +888,10 @@ $: if (map && styleLoaded && $places) {
 		// enrichment gate — search rows carry the tags natively.
 		paymentMethods,
 		paymentsReady: paymentMethods == null || inSearch || $paymentTagsLoaded,
+		// "Open now" applies in search mode too; only the bulk feed waits for
+		// the hours. openNowClock moves "now" on while the filter is on.
+		openAt: openNowAt($merchantList.openNow, openNowClock),
+		hoursReady: !$merchantList.openNow || inSearch || $openingHoursLoaded,
 	};
 	const renderSig = [
 		computeVisibleSignature(
@@ -1429,6 +1466,7 @@ $: if (map && styleLoaded && $theme && $theme !== lastAppliedLabelTheme) {
 
 onDestroy(() => {
 	destroyed = true;
+	if (openNowTimer) clearInterval(openNowTimer);
 	triggerEnrichmentIfNeeded.cancel();
 	debouncedUpdateMerchantList.cancel();
 	if (typeof window !== "undefined") {
@@ -1573,6 +1611,8 @@ onDestroy(() => {
 	{applyBasemap}
 	{applyVerifiedFilter}
 	currentVerified={$merchantList.verifiedWithinYears}
+	openNow={$merchantList.openNow}
+	{applyOpenNow}
 	{setHeatmapEnabled}
 	enableBoost
 	enableGlobe

@@ -15,6 +15,8 @@ type Props = {
 	currentBasemap?: BasemapId;
 	onSelectBasemap: (id: BasemapId) => void;
 	currentVerified?: VerifiedFilterYears;
+	openNow?: boolean;
+	onToggleOpenNow?: ((enabled: boolean) => void | Promise<void>) | null;
 	onSelectVerified?:
 		| ((years: VerifiedFilterYears) => void | Promise<void>)
 		| null;
@@ -33,6 +35,8 @@ let {
 	onSelectBasemap,
 	currentVerified = null,
 	onSelectVerified = null,
+	openNow = false,
+	onToggleOpenNow = null,
 	heatmapOn = false,
 	onToggleHeatmap = null,
 	boostActive = false,
@@ -42,6 +46,18 @@ let {
 }: Props = $props();
 
 let verifiedLoading = $state(false);
+let openNowLoading = $state(false);
+
+async function toggleOpenNow() {
+	if (!onToggleOpenNow) return;
+	// Spinner covers the one-time hours fetch; instant once loaded
+	openNowLoading = true;
+	try {
+		await onToggleOpenNow(!openNow);
+	} finally {
+		openNowLoading = false;
+	}
+}
 
 async function selectVerified(years: VerifiedFilterYears) {
 	if (!onSelectVerified) return;
@@ -84,6 +100,39 @@ const hasOverlays = $derived(!!onToggleHeatmap || !!onToggleBoost);
 				{/each}
 			</div>
 		</section>
+
+		<!-- Open now filter -->
+		{#if onToggleOpenNow}
+			<section>
+				<h3
+					class="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-white/50"
+				>
+					{$_("openNowFilter.title")}
+				</h3>
+				<button
+					type="button"
+					role="switch"
+					aria-checked={openNow}
+					aria-busy={openNowLoading}
+					disabled={openNowLoading}
+					onclick={toggleOpenNow}
+					class="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-body hover:bg-gray-100 disabled:opacity-50 dark:text-white dark:hover:bg-white/5"
+				>
+					<span>{$_("openNowFilter.label")}</span>
+					<span
+						class="relative inline-block h-5 w-9 flex-none rounded-full transition-colors {openNow
+							? 'bg-primary'
+							: 'bg-gray-300 dark:bg-white/20'}"
+					>
+						<span
+							class="absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white transition-transform {openNow
+								? 'translate-x-4'
+								: 'translate-x-0'}"
+						></span>
+					</span>
+				</button>
+			</section>
+		{/if}
 
 		<!-- Verified filter -->
 		{#if onSelectVerified}

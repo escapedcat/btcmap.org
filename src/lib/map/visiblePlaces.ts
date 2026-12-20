@@ -5,6 +5,7 @@ import {
 	countMerchantsByCategory,
 	placeMatchesCategory,
 } from "#lib/categoryMapping.js";
+import { applyOpenNowFilter } from "#lib/map/openNowFilter.js";
 import type { PaymentMethod } from "#lib/map/paymentMethodFilter.js";
 import {
 	applyPaymentMethodFilter,
@@ -61,10 +62,21 @@ export type VisibleSelectionInputs = {
 	// $paymentTagsLoaded and stay inert rather than hiding every row. API
 	// rows (search / radius LIST_ITEM) carry the tags natively and pass true.
 	paymentsReady: boolean;
+	// The map's "Open now" filter: null when off; otherwise the moment to
+	// judge against, rounded to its step by openNowAt so every caller agrees.
+	// Applies in search mode too: a visitor who asked for open places wants
+	// only those, whatever they searched for.
+	openAt: Date | null;
+	// Same readiness contract as the gates above: the bulk feed carries no
+	// opening_hours until ensureOpeningHours lands, so bulk-feed consumers
+	// gate on $openingHoursLoaded and the filter stays inert rather than
+	// hiding every pin. Search and radius rows carry the hours natively.
+	hoursReady: boolean;
 };
 
 export type VisibleSelection = {
-	// The final visible set: recency → issues → payments → category → boosts,
+	// The final visible set: recency → issues → payments → open now →
+	// category → boosts,
 	// deleted rows dropped.
 	selection: Place[];
 	// The recency-filtered, PRE-category set — what chip counts and density
@@ -83,6 +95,9 @@ export type VisibleSelection = {
 	// exactly the set the filter was applied to. 0 while the filter is off or
 	// inert.
 	unknownPayments: number;
+	// The same for the open-now filter: places dropped for having no hours
+	// it could read, not for being closed. 0 while the filter is off or inert.
+	unknownHours: number;
 };
 
 export function selectVisiblePlaces(
@@ -107,6 +122,12 @@ export function selectVisiblePlaces(
 		preCategory = filtered.matched;
 		unknownPayments = filtered.unknown;
 	}
+	let unknownHours = 0;
+	if (inputs.openAt && inputs.hoursReady) {
+		const filtered = applyOpenNowFilter(preCategory, inputs.openAt);
+		preCategory = filtered.matched;
+		unknownHours = filtered.unknown;
+	}
 	const counts = countMerchantsByCategory(preCategory);
 
 	const shouldReset =
@@ -123,7 +144,14 @@ export function selectVisiblePlaces(
 		selection = selection.filter((p) => isBoosted(p));
 	}
 
-	return { selection, preCategory, counts, effectiveCategory, unknownPayments };
+	return {
+		selection,
+		preCategory,
+		counts,
+		effectiveCategory,
+		unknownPayments,
+		unknownHours,
+	};
 }
 
 // Signature of everything that changes WHICH places are visible. String
@@ -151,6 +179,8 @@ export function computeVisibleSignature(
 			? serializePaymentMethodsParam(inputs.paymentMethods)
 			: "off",
 		inputs.paymentsReady,
+		inputs.openAt ? inputs.openAt.getTime() : "off",
+		inputs.hoursReady,
 		revision,
 		searchResultIds,
 	].join("|");

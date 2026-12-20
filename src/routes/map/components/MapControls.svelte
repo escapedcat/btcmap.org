@@ -40,6 +40,10 @@ export let applyVerifiedFilter:
 // (an ?outdated deep link seeds it without persisting, so storage can't be
 // the source of truth here). Routes without the filter leave the default.
 export let currentVerified: VerifiedFilterYears = null;
+// The "Open now" filter, owned by the merchant store like the verified one
+export let openNow = false;
+export let applyOpenNow: ((enabled: boolean) => void | Promise<void>) | null =
+	null;
 export let setHeatmapEnabled: ((enabled: boolean) => void) | null = null;
 export let enableBoost = false;
 export let enableGlobe = false;
@@ -62,7 +66,9 @@ let boostActive = false;
 // (verified filter / boost / heatmap), so a returning user sees the map is
 // filtered without opening the panel. Globe is cosmetic, so it's excluded.
 const toolsActive = writable(false);
-$: toolsActive.set(currentVerified != null || heatmapOn || boostActive);
+$: toolsActive.set(
+	currentVerified != null || openNow || heatmapOn || boostActive,
+);
 
 let menuControl: MapButtonControl | undefined;
 let toolsControl: MapButtonControl | undefined;
@@ -94,6 +100,11 @@ const onPickVerified = async (years: VerifiedFilterYears) => {
 		years: years == null ? "any" : `${years}`,
 	});
 	await applyVerifiedFilter(years);
+};
+const onToggleOpenNow = async (enabled: boolean) => {
+	if (!applyOpenNow) return;
+	trackEvent("open_now_filter_change", { enabled });
+	await applyOpenNow(enabled);
 };
 const onToggleHeatmap = (enabled: boolean) => {
 	if (!setHeatmapEnabled) return;
@@ -165,6 +176,8 @@ onDestroy(() => {
 	onSelectBasemap={onPickBasemap}
 	{currentVerified}
 	onSelectVerified={applyVerifiedFilter ? onPickVerified : null}
+	{openNow}
+	onToggleOpenNow={applyOpenNow ? onToggleOpenNow : null}
 	{heatmapOn}
 	onToggleHeatmap={setHeatmapEnabled ? onToggleHeatmap : null}
 	{boostActive}

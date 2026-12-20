@@ -163,6 +163,8 @@ type EventPayloads = {
 	note_prompt_create_account_click: undefined;
 	note_prompt_login_click: undefined;
 	note_visibility_change: { public: boolean };
+	// The map's "Open now" switch in Layers & filters
+	open_now_filter_change: { enabled: boolean };
 	opening_hours_toggle: { open: boolean; source: OpeningHoursSource };
 	place_missing_field_click: {
 		field: MissingField;
