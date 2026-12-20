@@ -5,6 +5,7 @@ import type { NearbyListing } from "#lib/nearbyPlaces.js";
 import { nameInLanguage } from "#lib/placeName.js";
 import { formatDistance, isInUnitedStates } from "#lib/utils.js";
 import CategoryIconTile from "$components/CategoryIconTile.svelte";
+import CommentCount from "$components/CommentCount.svelte";
 import OpenStatusPill from "$components/OpenStatusPill.svelte";
 
 import { resolve } from "$app/paths";
@@ -58,9 +59,12 @@ const language = $derived(getDisplayLang($locale));
 								{place.address}
 							</span>
 						{/if}
-						{#if place.openingHours}
-							<span class="mt-1.5 block">
-								<OpenStatusPill hours={place.openingHours} lat={place.lat} long={place.lon} />
+						{#if place.openingHours || place.comments}
+							<span class="mt-1.5 flex flex-wrap items-center gap-2">
+								{#if place.openingHours}
+									<OpenStatusPill hours={place.openingHours} lat={place.lat} long={place.lon} />
+								{/if}
+								<CommentCount count={place.comments} />
 							</span>
 						{/if}
 					</span>

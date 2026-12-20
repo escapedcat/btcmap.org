@@ -22,6 +22,7 @@ export const NEARBY_FIELDS = [
 	"icon",
 	"address",
 	"opening_hours",
+	"comments",
 ] as const satisfies (keyof SearchedPlace)[];
 
 export type NearbyListing = {
@@ -31,6 +32,7 @@ export type NearbyListing = {
 	icon: SearchedPlace["icon"];
 	address?: SearchedPlace["address"];
 	openingHours?: SearchedPlace["opening_hours"];
+	comments?: SearchedPlace["comments"];
 	lat: SearchedPlace["lat"];
 	lon: SearchedPlace["lon"];
 	distanceKm: number;
@@ -55,6 +57,7 @@ export const nearbyPlaces = (
 			icon: row.icon,
 			address: row.address,
 			openingHours: row.opening_hours,
+			comments: row.comments,
 			lat: row.lat,
 			lon: row.lon,
 			distanceKm: calculateDistance(origin.lat, origin.lon, row.lat, row.lon),

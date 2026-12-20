@@ -10,7 +10,9 @@ import {
 import { isUpToDate as checkUpToDate } from "#lib/verification.js";
 import BoostBadge from "$components/BoostBadge.svelte";
 import CategoryIconTile from "$components/CategoryIconTile.svelte";
+import CommentCount from "$components/CommentCount.svelte";
 import Icon from "$components/Icon.svelte";
+import OpenStatusPill from "$components/OpenStatusPill.svelte";
 import Skeleton from "$components/Skeleton.svelte";
 
 type Props = {
@@ -143,6 +145,14 @@ function handleClick() {
 							<Icon w="12" h="12" icon={isVerified ? 'verified' : 'warning'} type="material" />
 							{isVerified ? $_('verification.verified') : $_('verification.outdated')}
 						</span>
+						{#if enrichedData.opening_hours}
+							<OpenStatusPill
+								hours={enrichedData.opening_hours}
+								lat={enrichedData.lat}
+								long={enrichedData.lon}
+							/>
+						{/if}
+						<CommentCount count={enrichedData.comments} />
 					</div>
 				{:else if showSkeleton}
 					<Skeleton as="span" class="mt-1.5 block h-4 w-20 rounded" />

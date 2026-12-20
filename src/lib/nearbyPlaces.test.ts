@@ -78,6 +78,7 @@ describe("nearbyPlaces", () => {
 					icon: "local_cafe",
 					address: "11 Wallstraße Dresden 01067",
 					opening_hours: "Mo-Th 11:00-20:00",
+					comments: 3,
 					phone: "+49 351 850 90 267",
 				}),
 			]),
@@ -89,11 +90,17 @@ describe("nearbyPlaces", () => {
 				icon: "local_cafe",
 				address: "11 Wallstraße Dresden 01067",
 				openingHours: "Mo-Th 11:00-20:00",
+				comments: 3,
 				lat: ORIGIN.lat + 1 / 111.195,
 				lon: ORIGIN.lon,
 				distanceKm: expect.closeTo(1, 2),
 			},
 		]);
+	});
+
+	it("leaves the comment count out when the row has none", () => {
+		const [place] = nearbyPlaces(ORIGIN, [row(101, 1)]);
+		expect(place.comments).toBeUndefined();
 	});
 
 	it("has nothing for a place alone in its area", () => {
