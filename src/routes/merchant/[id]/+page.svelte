@@ -237,6 +237,12 @@ const ogImage = `https://api.btcmap.org/og/element/${data.id}`;
 	{/if}
 
 	<div class="space-y-4 lg:col-start-1 lg:row-start-3">
+		<!-- A removed place leads with the places nearby: whoever followed an
+		     old link came to pay with bitcoin somewhere -->
+		{#if deletedAt}
+			<MerchantNearby places={data.nearby} {lat} lon={long} deleted />
+		{/if}
+
 		{#if hasPaymentPill || companionAppUrl}
 			<div class="rounded-2xl border border-gray-300 p-4 dark:border-white/20 dark:bg-white/5">
 				<div class="flex flex-wrap items-center gap-2">
@@ -368,7 +374,7 @@ const ogImage = `https://api.btcmap.org/og/element/${data.id}`;
 	</div>
 
 	<!-- Nearby places right under the comments (#1782) -->
-	{#if data.nearby.length}
+	{#if data.nearby.length && !deletedAt}
 		<div class="pt-2 lg:col-start-1 lg:row-start-5 lg:pt-0">
 			<MerchantNearby places={data.nearby} {lat} lon={long} />
 		</div>
