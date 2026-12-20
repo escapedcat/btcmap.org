@@ -50,6 +50,12 @@ export const verifiedDatesLoaded = writable(false);
 // verifiedDatesLoaded above. See src/lib/sync/places.ts (ensurePaymentMethods).
 export const paymentTagsLoaded = writable(false);
 
+// True once the lazy opening-hours enrichment has loaded, for the map's
+// "Open now" filter: the bulk CDN feed carries no opening_hours. Same lazy
+// pattern as the two flags above. See src/lib/sync/places.ts
+// (ensureOpeningHours).
+export const openingHoursLoaded = writable(false);
+
 export const users: Writable<User[]> = writable([]);
 export const userError = writable("");
 

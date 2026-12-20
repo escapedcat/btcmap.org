@@ -7,25 +7,57 @@ import Modal from "$components/Modal.svelte";
 
 type BasemapEntry = { id: BasemapId; label: string };
 
-export let open = false;
-export let basemaps: BasemapEntry[];
-export let currentBasemap: BasemapId | undefined = undefined;
-export let onSelectBasemap: (id: BasemapId) => void;
-
 // Optional sections — /map wires all of them; /communities/map passes only
 // the basemap picker, so verified/overlays stay hidden there.
-export let currentVerified: VerifiedFilterYears = null;
-export let onSelectVerified:
-	| ((years: VerifiedFilterYears) => void | Promise<void>)
-	| null = null;
-export let heatmapOn = false;
-export let onToggleHeatmap: ((enabled: boolean) => void) | null = null;
-export let boostActive = false;
-export let onToggleBoost: (() => void) | null = null;
-export let globeOn = false;
-export let onToggleGlobe: (() => void) | null = null;
+type Props = {
+	open?: boolean;
+	basemaps: BasemapEntry[];
+	currentBasemap?: BasemapId;
+	onSelectBasemap: (id: BasemapId) => void;
+	currentVerified?: VerifiedFilterYears;
+	openNow?: boolean;
+	onToggleOpenNow?: ((enabled: boolean) => void | Promise<void>) | null;
+	onSelectVerified?:
+		| ((years: VerifiedFilterYears) => void | Promise<void>)
+		| null;
+	heatmapOn?: boolean;
+	onToggleHeatmap?: ((enabled: boolean) => void) | null;
+	boostActive?: boolean;
+	onToggleBoost?: (() => void) | null;
+	globeOn?: boolean;
+	onToggleGlobe?: (() => void) | null;
+};
 
-let verifiedLoading = false;
+let {
+	open = $bindable(false),
+	basemaps,
+	currentBasemap = undefined,
+	onSelectBasemap,
+	currentVerified = null,
+	onSelectVerified = null,
+	openNow = false,
+	onToggleOpenNow = null,
+	heatmapOn = false,
+	onToggleHeatmap = null,
+	boostActive = false,
+	onToggleBoost = null,
+	globeOn = false,
+	onToggleGlobe = null,
+}: Props = $props();
+
+let verifiedLoading = $state(false);
+let openNowLoading = $state(false);
+
+async function toggleOpenNow() {
+	if (!onToggleOpenNow) return;
+	// Spinner covers the one-time hours fetch; instant once loaded
+	openNowLoading = true;
+	try {
+		await onToggleOpenNow(!openNow);
+	} finally {
+		openNowLoading = false;
+	}
+}
 
 async function selectVerified(years: VerifiedFilterYears) {
 	if (!onSelectVerified) return;
@@ -38,7 +70,7 @@ async function selectVerified(years: VerifiedFilterYears) {
 	}
 }
 
-$: hasOverlays = !!onToggleHeatmap || !!onToggleBoost;
+const hasOverlays = $derived(!!onToggleHeatmap || !!onToggleBoost);
 </script>
 
 <Modal bind:open title={$_("mapControls.layersAndFilters")} titleId="map-tools-title">
@@ -60,7 +92,7 @@ $: hasOverlays = !!onToggleHeatmap || !!onToggleBoost;
 							name="basemap"
 							value={bm.id}
 							checked={bm.id === currentBasemap}
-							on:change={() => onSelectBasemap(bm.id)}
+							onchange={() => onSelectBasemap(bm.id)}
 							class="accent-primary"
 						/>
 						<span>{bm.label}</span>
@@ -68,6 +100,39 @@ $: hasOverlays = !!onToggleHeatmap || !!onToggleBoost;
 				{/each}
 			</div>
 		</section>
+
+		<!-- Open now filter -->
+		{#if onToggleOpenNow}
+			<section>
+				<h3
+					class="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-white/50"
+				>
+					{$_("openNowFilter.title")}
+				</h3>
+				<button
+					type="button"
+					role="switch"
+					aria-checked={openNow}
+					aria-busy={openNowLoading}
+					disabled={openNowLoading}
+					onclick={toggleOpenNow}
+					class="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-body hover:bg-gray-100 disabled:opacity-50 dark:text-white dark:hover:bg-white/5"
+				>
+					<span>{$_("openNowFilter.label")}</span>
+					<span
+						class="relative inline-block h-5 w-9 flex-none rounded-full transition-colors {openNow
+							? 'bg-primary'
+							: 'bg-gray-300 dark:bg-white/20'}"
+					>
+						<span
+							class="absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white transition-transform {openNow
+								? 'translate-x-4'
+								: 'translate-x-0'}"
+						></span>
+					</span>
+				</button>
+			</section>
+		{/if}
 
 		<!-- Verified filter -->
 		{#if onSelectVerified}
@@ -87,7 +152,7 @@ $: hasOverlays = !!onToggleHeatmap || !!onToggleBoost;
 								name="verified"
 								checked={opt.value === currentVerified}
 								disabled={verifiedLoading}
-								on:change={() => selectVerified(opt.value)}
+								onchange={() => selectVerified(opt.value)}
 								class="accent-primary"
 							/>
 							<span>{$_(opt.labelKey)}</span>
@@ -110,7 +175,7 @@ $: hasOverlays = !!onToggleHeatmap || !!onToggleBoost;
 						type="button"
 						role="switch"
 						aria-checked={heatmapOn}
-						on:click={() => onToggleHeatmap?.(!heatmapOn)}
+						onclick={() => onToggleHeatmap?.(!heatmapOn)}
 						class="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-body hover:bg-gray-100 dark:text-white dark:hover:bg-white/5"
 					>
 						<span>{$_("mapControls.heatmap")}</span>
@@ -132,7 +197,7 @@ $: hasOverlays = !!onToggleHeatmap || !!onToggleBoost;
 						type="button"
 						role="switch"
 						aria-checked={boostActive}
-						on:click={() => onToggleBoost?.()}
+						onclick={() => onToggleBoost?.()}
 						class="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-body hover:bg-gray-100 dark:text-white dark:hover:bg-white/5"
 					>
 						<span>{$_("mapControls.boostedOnly")}</span>
@@ -164,7 +229,7 @@ $: hasOverlays = !!onToggleHeatmap || !!onToggleBoost;
 					type="button"
 					role="switch"
 					aria-checked={globeOn}
-					on:click={() => onToggleGlobe?.()}
+					onclick={() => onToggleGlobe?.()}
 					class="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-body hover:bg-gray-100 dark:text-white dark:hover:bg-white/5"
 				>
 					<span>{$_("mapControls.worldView")}</span>

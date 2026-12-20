@@ -66,6 +66,9 @@ export const PLACE_FIELD_SETS = {
 		"osm:payment:onchain",
 		"osm:payment:lightning",
 		"osm:payment:lightning_contactless",
+		// The "Open now" filter's hours ride along the same way, so a changed
+		// place doesn't lose what ensureOpeningHours() merged in
+		"opening_hours",
 	],
 	COMPLETE_PLACE: [
 		...PLACE_FIELDS.CORE,
@@ -97,6 +100,9 @@ export const PLACE_FIELD_SETS = {
 		"localized_name",
 		"address",
 		"verified_at",
+		// The row's open-now state, for the Open now filter; the search
+		// answers with it already
+		"opening_hours",
 		"osm:payment:onchain",
 		"osm:payment:lightning",
 		"osm:payment:lightning_contactless",

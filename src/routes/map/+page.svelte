@@ -52,6 +52,7 @@ import {
 	pinIconImageExpression,
 	pinVariantFor,
 } from "#lib/map/maplibreSprites.js";
+import { applyOpenNowFilter, prepareOpenNow } from "#lib/map/openNowFilter.js";
 import {
 	applyPaymentMethodFilter,
 	parsePaymentMethodsParam,
@@ -84,6 +85,7 @@ import {
 } from "#lib/placeIssues.js";
 import { savedPlaceIds } from "#lib/session.js";
 import {
+	openingHoursLoaded,
 	paymentTagsLoaded,
 	places,
 	placesById,
@@ -92,7 +94,11 @@ import {
 	placesLoadingStatus,
 	verifiedDatesLoaded,
 } from "#lib/store.js";
-import { ensurePaymentMethods, ensureVerifiedDates } from "#lib/sync/places.js";
+import {
+	ensureOpeningHours,
+	ensurePaymentMethods,
+	ensureVerifiedDates,
+} from "#lib/sync/places.js";
 import { theme } from "#lib/theme.js";
 import type { Place } from "#lib/types.js";
 import { userLocation } from "#lib/userLocationStore.js";
@@ -558,10 +564,15 @@ const updateMerchantList = (opts?: { force?: boolean }) => {
 					listed,
 					get(merchantList).verifiedWithinYears,
 				);
+				const paid = activePaymentMethods
+					? applyPaymentMethodFilter(windowed, activePaymentMethods).matched
+					: windowed;
+				// ...and the open-now filter after it, as the pipeline runs them
+				const openNowAt = get(openingHoursLoaded)
+					? get(merchantList).openNowAt
+					: null;
 				issueCounts = countIssuesByCode(
-					activePaymentMethods
-						? applyPaymentMethodFilter(windowed, activePaymentMethods).matched
-						: windowed,
+					openNowAt ? applyOpenNowFilter(paid, openNowAt).matched : paid,
 				);
 				listed = listed.filter((p) => placeMatchesIssueCodes(p, issueCodes));
 			}
@@ -646,6 +657,34 @@ const applyVerifiedFilter = async (years: VerifiedFilterYears) => {
 	if (years != null) await ensureVerifiedDates();
 	updateMerchantList({ force: true });
 };
+
+// The "Open now" filter. Switching it on loads the hours on first use and
+// reads them ahead (prepareOpenNow, in slices), all while the menu shows its
+// spinner, so the pins' first pass only judges. If the hours can't be had,
+// the switch goes back off and says so rather than claiming a filter that
+// filters nothing.
+const applyOpenNow = async (enabled: boolean) => {
+	if (enabled) {
+		await ensureOpeningHours();
+		if (!get(openingHoursLoaded)) {
+			errToast(get(_)("openNowFilter.loadFailed"));
+			return;
+		}
+		await prepareOpenNow(get(places));
+	}
+	merchantList.setOpenNow(enabled);
+	updateMerchantList({ force: true });
+};
+
+// Moves the filter's moment on once a minute while it is on; the store only
+// changes, and the list refreshes, when a 5-minute step is crossed, so places
+// drop off as they close without anyone touching the map.
+const openNowTimer =
+	typeof window === "undefined"
+		? undefined
+		: setInterval(() => {
+				if (merchantList.tickOpenNow()) updateMerchantList({ force: true });
+			}, 60_000);
 
 // MerchantListPanel callbacks — see /map/+page.svelte for the prod
 // equivalents. Camera moves do NOT account for the panel width yet; for
@@ -853,6 +892,10 @@ $: if (map && styleLoaded && $places) {
 		// enrichment gate — search rows carry the tags natively.
 		paymentMethods,
 		paymentsReady: paymentMethods == null || inSearch || $paymentTagsLoaded,
+		// "Open now" applies in search mode too; only the bulk feed waits for
+		// the hours. The store's moment moves on with tickOpenNow.
+		openAt: $merchantList.openNowAt,
+		hoursReady: !$merchantList.openNow || inSearch || $openingHoursLoaded,
 	};
 	const renderSig = [
 		computeVisibleSignature(
@@ -1424,6 +1467,7 @@ $: if (map && styleLoaded && $theme && $theme !== lastAppliedLabelTheme) {
 
 onDestroy(() => {
 	destroyed = true;
+	if (openNowTimer) clearInterval(openNowTimer);
 	triggerEnrichmentIfNeeded.cancel();
 	debouncedUpdateMerchantList.cancel();
 	if (typeof window !== "undefined") {
@@ -1568,6 +1612,8 @@ onDestroy(() => {
 	{applyBasemap}
 	{applyVerifiedFilter}
 	currentVerified={$merchantList.verifiedWithinYears}
+	openNow={$merchantList.openNow}
+	{applyOpenNow}
 	{setHeatmapEnabled}
 	enableBoost
 	enableGlobe

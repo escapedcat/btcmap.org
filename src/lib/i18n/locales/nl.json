@@ -411,6 +411,12 @@
 		"within3Years": "Geverifieerd in de laatste 3 jaar",
 		"outdatedOnly": "Alleen verouderde locaties"
 	},
+	"openNowFilter": {
+		"title": "Nu open",
+		"label": "Alleen plekken die nu open zijn",
+		"unknownHidden": "{count, plural, one {Hier is nu niets open. Van # plek zijn geen openingstijden bekend.} other {Hier is nu niets open. Van # plekken zijn geen openingstijden bekend.}}",
+		"loadFailed": "Openingstijden konden niet worden geladen. Probeer het opnieuw."
+	},
 	"payment": {
 		"methods": "Betaalmethoden",
 		"accepts": "Accepteert",

@@ -8,7 +8,7 @@ import {
 	MERCHANT_LIST_MAX_ITEMS,
 } from "#lib/constants.js";
 import { VERIFIED_FILTER_STORAGE_KEY } from "#lib/map/verifiedFilter.js";
-import { paymentTagsLoaded } from "#lib/store.js";
+import { openingHoursLoaded, paymentTagsLoaded } from "#lib/store.js";
 import type { Place } from "#lib/types.js";
 
 // Mock the centralized axios instance
@@ -394,6 +394,138 @@ describe("merchantListStore", () => {
 			expect(get(merchantList).totalCount).toBe(1);
 			const url = (api.get as Mock).mock.calls[0][0] as string;
 			expect(url).toContain("osm:payment:lightning");
+		});
+	});
+
+	describe("open now filter", () => {
+		// "24/7" is always open and "off" always closed, so no clock needed
+		const rows = () => [
+			createMockPlace({ id: 1, opening_hours: "24/7" }),
+			createMockPlace({ id: 2, opening_hours: "off" }),
+			createMockPlace({ id: 3 }),
+		];
+
+		afterEach(() => {
+			openingHoursLoaded.set(false);
+			merchantList.setOpenNow(false);
+		});
+
+		it("starts off", () => {
+			expect(get(merchantList).openNow).toBe(false);
+			expect(get(merchantList).openNowAt).toBeNull();
+		});
+
+		it("judges the start of the current step while on", () => {
+			vi.useFakeTimers();
+			try {
+				vi.setSystemTime(new Date(2026, 11, 19, 14, 3));
+				merchantList.setOpenNow(true);
+				expect(get(merchantList).openNowAt).toEqual(
+					new Date(2026, 11, 19, 14, 0),
+				);
+				merchantList.setOpenNow(false);
+				expect(get(merchantList).openNowAt).toBeNull();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it("tickOpenNow moves the moment on only when the step changes", () => {
+			vi.useFakeTimers();
+			try {
+				vi.setSystemTime(new Date(2026, 11, 19, 14, 1));
+				expect(merchantList.tickOpenNow()).toBe(false); // filter off
+				merchantList.setOpenNow(true);
+				vi.setSystemTime(new Date(2026, 11, 19, 14, 4));
+				expect(merchantList.tickOpenNow()).toBe(false);
+				vi.setSystemTime(new Date(2026, 11, 19, 14, 6));
+				expect(merchantList.tickOpenNow()).toBe(true);
+				expect(get(merchantList).openNowAt).toEqual(
+					new Date(2026, 11, 19, 14, 5),
+				);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it("tickOpenNow recounts the search chips as places close", () => {
+			vi.useFakeTimers();
+			try {
+				vi.setSystemTime(new Date(2026, 11, 19, 14, 2));
+				merchantList.openWithSearchResults("kiosk", [
+					createMockPlace({
+						id: 1,
+						icon: "restaurant",
+						opening_hours: "Sa 14:00-14:05",
+					}),
+					createMockPlace({ id: 2, icon: "restaurant", opening_hours: "24/7" }),
+				]);
+				merchantList.setOpenNow(true);
+				expect(get(merchantList).categoryCounts.all).toBe(2);
+				vi.setSystemTime(new Date(2026, 11, 19, 14, 6));
+				merchantList.tickOpenNow();
+				expect(get(merchantList).categoryCounts.all).toBe(1);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it("setMerchants stays unfiltered until the hours are ready", () => {
+			merchantList.setOpenNow(true);
+			merchantList.setMerchants(rows(), 0, 0);
+			expect(get(merchantList).totalCount).toBe(3);
+			expect(get(merchantList).unknownHoursCount).toBe(0);
+		});
+
+		it("setMerchants keeps open places once the hours are ready", () => {
+			merchantList.setOpenNow(true);
+			openingHoursLoaded.set(true);
+			merchantList.setMerchants(rows(), 0, 0);
+			const state = get(merchantList);
+			expect(state.merchants.map((p) => p.id)).toEqual([1]);
+			expect(state.unknownHoursCount).toBe(1);
+		});
+
+		it("fetchAndReplaceList keeps open places once the hours are ready", async () => {
+			merchantList.setOpenNow(true);
+			openingHoursLoaded.set(true);
+			(api.get as Mock).mockResolvedValueOnce({ data: rows() });
+
+			await merchantList.fetchAndReplaceList({ lat: 0, lon: 0 }, 10);
+
+			// The radius rows must be asked for their hours
+			expect((api.get as Mock).mock.calls[0][0]).toContain("opening_hours");
+			const state = get(merchantList);
+			expect(state.merchants.map((p) => p.id)).toEqual([1]);
+			expect(state.unknownHoursCount).toBe(1);
+		});
+
+		it("fetchCountOnly asks for the hours only while the filter is on and ready", async () => {
+			(api.get as Mock).mockResolvedValueOnce({ data: rows() });
+			await merchantList.fetchCountOnly({ lat: 0, lon: 0 }, 10);
+			expect((api.get as Mock).mock.calls[0][0]).not.toContain("opening_hours");
+
+			merchantList.setOpenNow(true);
+			openingHoursLoaded.set(true);
+			(api.get as Mock).mockResolvedValueOnce({ data: rows() });
+			await merchantList.fetchCountOnly({ lat: 0, lon: 0 }, 10);
+			expect((api.get as Mock).mock.calls[1][0]).toContain(
+				"opening_hours,lat,lon",
+			);
+			expect(get(merchantList).totalCount).toBe(1);
+			expect(get(merchantList).unknownHoursCount).toBe(1);
+		});
+
+		it("recounts the search chips when switched in search mode", () => {
+			merchantList.openWithSearchResults("kiosk", [
+				createMockPlace({ id: 1, icon: "restaurant", opening_hours: "24/7" }),
+				createMockPlace({ id: 2, icon: "restaurant", opening_hours: "off" }),
+			]);
+			expect(get(merchantList).categoryCounts.all).toBe(2);
+
+			merchantList.setOpenNow(true);
+
+			expect(get(merchantList).categoryCounts.all).toBe(1);
 		});
 	});
 

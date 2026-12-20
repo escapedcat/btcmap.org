@@ -334,6 +334,12 @@
 		"within3Years": "Innerhalb der letzten 3 Jahre verifiziert",
 		"outdatedOnly": "Nur veraltete Orte"
 	},
+	"openNowFilter": {
+		"title": "Jetzt geöffnet",
+		"label": "Nur Orte, die jetzt geöffnet haben",
+		"unknownHidden": "{count, plural, one {Hier hat gerade nichts geöffnet. Für # Ort sind keine Öffnungszeiten eingetragen.} other {Hier hat gerade nichts geöffnet. Für # Orte sind keine Öffnungszeiten eingetragen.}}",
+		"loadFailed": "Öffnungszeiten konnten nicht geladen werden. Bitte versuche es noch einmal."
+	},
 	"payment": {
 		"methods": "Zahlungsmethoden",
 		"accepts": "Akzeptiert",

@@ -411,6 +411,12 @@
 		"within3Years": "Verified within 3 years",
 		"outdatedOnly": "Outdated only"
 	},
+	"openNowFilter": {
+		"title": "Open now",
+		"label": "Only places open now",
+		"unknownHidden": "{count, plural, one {Nothing open here right now. # place has no opening hours recorded.} other {Nothing open here right now. # places have no opening hours recorded.}}",
+		"loadFailed": "Couldn't load opening hours. Please try again."
+	},
 	"payment": {
 		"methods": "Payment Methods",
 		"accepts": "Accepts",
