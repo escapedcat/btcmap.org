@@ -12,10 +12,12 @@ import {
 } from "#lib/utils.js";
 import { isRecentlyVerified } from "#lib/verification.js";
 import BoostButton from "$components/BoostButton.svelte";
+import CommentCount from "$components/CommentCount.svelte";
 import Icon from "$components/Icon.svelte";
 import LocalTime from "$components/LocalTime.svelte";
 import NavigateLink from "$components/NavigateLink.svelte";
 import OpeningHoursWeek from "$components/OpeningHoursWeek.svelte";
+import OpenStatusPill from "$components/OpenStatusPill.svelte";
 
 import { resolve } from "$app/paths";
 
@@ -126,6 +128,15 @@ onDestroy(() => {
 				<p class="text-lg break-all">{displayMerchant.name || 'BTC Map Merchant'}</p>
 			</a>
 		</div>
+
+		{#if openingHours || displayMerchant?.comments}
+			<div class="mb-3 flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+				{#if openingHours}
+					<OpenStatusPill hours={openingHours} lat={displayMerchant.lat} long={displayMerchant.lon} />
+				{/if}
+				<CommentCount count={displayMerchant?.comments} />
+			</div>
+		{/if}
 
 		<div class="mb-3 w-full space-y-2 break-all text-primary dark:text-white">
 			{#if address}

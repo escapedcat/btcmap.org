@@ -209,6 +209,7 @@
 		"seeFullProfile": "Vollständiges Profil ansehen",
 		"comments": "Kommentare",
 		"commentsCount": "Kommentare ({count})",
+		"commentCount": "{count, plural, one {# Kommentar} other {# Kommentare}}",
 		"unknown": "Unbekannt",
 		"distanceAway": "{distance} entfernt",
 		"nearby": "In der Nähe",

@@ -695,6 +695,7 @@
 		"call": "Обади се",
 		"comments": "Коментари",
 		"commentsCount": "Коментари ({count})",
+		"commentCount": "{count, plural, one {# коментар} other {# коментара}}",
 		"communities": "Общности на {name}",
 		"deletedBanner": "Този търговец е премахнат.",
 		"deletedDetail": "Показаните данни са остарели и са само за справка.",

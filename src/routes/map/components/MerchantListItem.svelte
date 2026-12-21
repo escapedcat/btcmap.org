@@ -10,47 +10,64 @@ import {
 import { isUpToDate as checkUpToDate } from "#lib/verification.js";
 import BoostBadge from "$components/BoostBadge.svelte";
 import CategoryIconTile from "$components/CategoryIconTile.svelte";
+import CommentCount from "$components/CommentCount.svelte";
 import Icon from "$components/Icon.svelte";
+import OpenStatusPill from "$components/OpenStatusPill.svelte";
 import Skeleton from "$components/Skeleton.svelte";
 
-export let merchant: Place;
-export let enrichedData: Place | null = null;
-export let isSelected: boolean = false;
-export let onclick: (merchant: Place) => void = () => {};
-export let onmouseenter: (merchant: Place) => void = () => {};
-export let onmouseleave: (merchant: Place) => void = () => {};
+type Props = {
+	merchant: Place;
+	enrichedData?: Place | null;
+	isSelected?: boolean;
+	onclick?: (merchant: Place) => void;
+	onmouseenter?: (merchant: Place) => void;
+	onmouseleave?: (merchant: Place) => void;
+};
 
-$: showSkeleton = !enrichedData;
-$: displayData = enrichedData || merchant;
+let {
+	merchant,
+	enrichedData = null,
+	isSelected = false,
+	onclick = () => {},
+	onmouseenter = () => {},
+	onmouseleave = () => {},
+}: Props = $props();
 
-$: isVerified = checkUpToDate(displayData);
-$: isBoosted = checkBoosted(merchant);
+const showSkeleton = $derived(!enrichedData);
+const displayData = $derived(enrichedData || merchant);
 
-$: userLoc = $userLocation.location;
-$: usesMetric = $userLocation.usesMetricSystem;
-$: distanceKm =
+const isVerified = $derived(checkUpToDate(displayData));
+const isBoosted = $derived(checkBoosted(merchant));
+
+const userLoc = $derived($userLocation.location);
+const usesMetric = $derived($userLocation.usesMetricSystem);
+const distanceKm = $derived(
 	userLoc &&
-	Number.isFinite(displayData?.lat) &&
-	Number.isFinite(displayData?.lon)
+		Number.isFinite(displayData?.lat) &&
+		Number.isFinite(displayData?.lon)
 		? calculateDistance(
 				userLoc.lat,
 				userLoc.lon,
 				displayData.lat,
 				displayData.lon,
 			)
-		: null;
-$: distanceDisplay =
+		: null,
+);
+const distanceDisplay = $derived(
 	distanceKm !== null && usesMetric !== null
 		? formatDistance(distanceKm, usesMetric)
-		: null;
+		: null,
+);
 
-$: hasBorder = !!enrichedData && isVerified;
-$: borderColor = hasBorder
-	? "border-l-[3px] border-l-green-600 dark:border-l-green-500"
-	: "";
-$: verificationClass = isVerified
-	? "text-green-600 dark:text-green-500"
-	: "text-gray-500 dark:text-white/60";
+const hasBorder = $derived(!!enrichedData && isVerified);
+const borderColor = $derived(
+	hasBorder ? "border-l-[3px] border-l-green-600 dark:border-l-green-500" : "",
+);
+const verificationClass = $derived(
+	isVerified
+		? "text-green-600 dark:text-green-500"
+		: "text-gray-500 dark:text-white/60",
+);
 
 function handleClick() {
 	onclick(merchant);
@@ -59,9 +76,9 @@ function handleClick() {
 
 <li class="list-none">
 	<button
-		on:click={handleClick}
-		on:mouseenter={() => onmouseenter(merchant)}
-		on:mouseleave={() => onmouseleave(merchant)}
+		onclick={handleClick}
+		onmouseenter={() => onmouseenter(merchant)}
+		onmouseleave={() => onmouseleave(merchant)}
 		class="w-full bg-white px-3 py-3 text-left transition-colors hover:bg-gray-50 dark:bg-dark dark:hover:bg-white/5 {hasBorder
 			? 'rounded-lg rounded-l-none'
 			: 'rounded-lg'} {borderColor} {isSelected
@@ -128,6 +145,14 @@ function handleClick() {
 							<Icon w="12" h="12" icon={isVerified ? 'verified' : 'warning'} type="material" />
 							{isVerified ? $_('verification.verified') : $_('verification.outdated')}
 						</span>
+						{#if enrichedData.opening_hours}
+							<OpenStatusPill
+								hours={enrichedData.opening_hours}
+								lat={enrichedData.lat}
+								long={enrichedData.lon}
+							/>
+						{/if}
+						<CommentCount count={enrichedData.comments} />
 					</div>
 				{:else if showSkeleton}
 					<Skeleton as="span" class="mt-1.5 block h-4 w-20 rounded" />
