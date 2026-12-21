@@ -7,11 +7,14 @@ import {
 	fetchIconInnerSvg,
 	fetchNoteIconInnerSvg,
 	notePinDataUrl,
+	OUTLINE_PIN_VARIANTS,
 	PIN_FILLS,
 	PIN_HEIGHT,
+	PIN_ICON_COLOR,
 	PIN_PATH,
 	PIN_RENDER_SCALE,
 	PIN_WIDTH,
+	pinGlyphColor,
 	pinVariantFor,
 	resolveIconifyName,
 	spriteName,
@@ -25,8 +28,36 @@ const recent = () => new Date(Date.now() - 30 * 86_400_000).toISOString();
 
 describe("pinVariantFor", () => {
 	it("keeps the boost vocabulary outside issues mode", () => {
-		expect(pinVariantFor(place({ verified_at: "2000-01-01" }), null)).toBe("r");
+		expect(pinVariantFor(place({ verified_at: recent() }), null)).toBe("r");
 		expect(pinVariantFor(place({ boosted_until: future() }), null)).toBe("b");
+	});
+
+	it("outlines a pin not verified for over a year", () => {
+		expect(pinVariantFor(place({ verified_at: "2000-01-01" }), null)).toBe(
+			"rs",
+		);
+	});
+
+	it("dashes the outline of a pin that was never verified", () => {
+		expect(pinVariantFor(place({ verified_at: undefined }), null)).toBe("rn");
+		expect(pinVariantFor(place({ verified_at: "not a date" }), null)).toBe(
+			"rn",
+		);
+	});
+
+	it("keeps a boosted pin solid orange however old its verification", () => {
+		expect(
+			pinVariantFor(
+				place({ verified_at: "2000-01-01", boosted_until: future() }),
+				null,
+			),
+		).toBe("b");
+		expect(
+			pinVariantFor(
+				place({ verified_at: undefined, boosted_until: future() }),
+				null,
+			),
+		).toBe("b");
 	});
 
 	it("colors by the dominant issue in issues mode, replacing boost", () => {
@@ -79,10 +110,33 @@ describe("sprite naming and fills", () => {
 		expect(PIN_FILLS.b).toBe("#F7931A");
 	});
 
-	it("gives every variant a distinct hue", () => {
-		expect(new Set(Object.values(PIN_FILLS)).size).toBe(
-			Object.keys(PIN_FILLS).length,
+	it("gives every solid variant a distinct hue", () => {
+		const solid = Object.entries(PIN_FILLS).filter(
+			([v]) => !(v in OUTLINE_PIN_VARIANTS),
 		);
+		expect(new Set(solid.map(([, fill]) => fill)).size).toBe(solid.length);
+	});
+
+	it("draws a stale pin in the regular hue, as an outline", () => {
+		// Shape, not a new color, carries freshness: it reads in greyscale
+		expect(PIN_FILLS.rs).toBe(PIN_FILLS.r);
+		const svg = buildCompositeSvg("<svg></svg>", "rs");
+		expect(svg).toContain('fill="#FFFFFF"');
+		expect(svg).toContain(`stroke="${PIN_FILLS.r}"`);
+		expect(svg).not.toContain("stroke-dasharray");
+	});
+
+	it("dashes the outline of a never-verified pin", () => {
+		const svg = buildCompositeSvg("<svg></svg>", "rn");
+		expect(svg).toContain('fill="#FFFFFF"');
+		expect(svg).toContain(`stroke="${PIN_FILLS.rn}"`);
+		expect(svg).toContain("stroke-dasharray");
+	});
+
+	it("colors the glyph of an outline pin like its outline", () => {
+		expect(pinGlyphColor("r")).toBe(PIN_ICON_COLOR);
+		expect(pinGlyphColor("rs")).toBe(PIN_FILLS.rs);
+		expect(pinGlyphColor("rn")).toBe(PIN_FILLS.rn);
 	});
 
 	it("renders the variant fill into the composite svg", () => {
@@ -127,6 +181,14 @@ describe("resolveIconifyName", () => {
 describe("fetchIconInnerSvg", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
+	});
+
+	it("renders the glyph in the color it is asked for", async () => {
+		vi.stubGlobal("fetch", vi.fn());
+
+		const svg = await fetchIconInnerSvg("restaurant", PIN_FILLS.rs);
+
+		expect(svg).toContain(PIN_FILLS.rs);
 	});
 
 	it("renders a bundled icon without touching the network", async () => {

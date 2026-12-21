@@ -151,15 +151,21 @@ describe("render", () => {
 		expect(featuresOf(sources.places)[0].properties.name).toBe("Cafe One");
 	});
 
-	it("carries the boost state in the variant outside issues mode", () => {
+	it("carries the boost and freshness state in the variant outside issues mode", () => {
 		const { map, sources } = makeFakeMap(CLUSTERED_ZOOM);
 		const pin = makeSource();
-		pin.render(map, [makePlace({ id: 1 }), boostedPlace(2)]);
+		const recent = new Date(Date.now() - 30 * 86_400_000).toISOString();
+		pin.render(map, [
+			makePlace({ id: 1, verified_at: recent }),
+			boostedPlace(2),
+			makePlace({ id: 3, verified_at: "2000-01-01" }),
+			makePlace({ id: 4 }),
+		]);
 
 		const variants = featuresOf(sources.places).map(
 			(f: { properties: { variant: string } }) => f.properties.variant,
 		);
-		expect(variants).toEqual(["r", "b"]);
+		expect(variants).toEqual(["r", "b", "rs", "rn"]);
 	});
 
 	it("colors pins by their dominant selected issue in issues mode", () => {

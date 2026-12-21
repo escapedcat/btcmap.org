@@ -7,6 +7,7 @@ import type { DerivedIssueCode } from "#lib/placeIssues.js";
 import { derivePlaceIssues, dominantIssue } from "#lib/placeIssues.js";
 import type { Place } from "#lib/types.js";
 import { isBoosted } from "#lib/utils.js";
+import { isRecentlyVerified } from "#lib/verification.js";
 
 export const resolveIconifyName = (icon: string): string => {
 	// "question_mark" is the API's placeholder for an untagged place; the
@@ -26,11 +27,23 @@ export const PIN_HEIGHT = 43;
 const PIN_FILL_REGULAR = "#0E95AF";
 const PIN_FILL_BOOSTED = "#F7931A";
 
-// One sprite variant per pin body color: regular teal, boosted orange, the
-// four ?issues-worklist category colors (see #lib/placeIssues), and the
-// signed-in user's personal notes (#lib/notes), whose glyphs resolve
-// through the note cascade instead of the place one.
-export type PinVariant = "r" | "b" | "od" | "os" | "nv" | "mi" | "n";
+// One sprite variant per pin body: regular teal, boosted orange, the
+// regular pin as an outline when its verification is over a year old (rs)
+// or missing (rn, dashed), the four ?issues-worklist category colors (see
+// #lib/placeIssues), and the signed-in user's personal notes (#lib/notes),
+// whose glyphs resolve through the note cascade instead of the place one.
+export type PinVariant =
+	"r" | "b" | "rs" | "rn" | "od" | "os" | "nv" | "mi" | "n";
+
+// Variants drawn as a white body with an outline (and glyph) in their hue.
+// Freshness rides the shape, not a new color, so it reads in greyscale and
+// for colour-blind visitors, and the hue vocabulary stays boost + issues.
+export const OUTLINE_PIN_VARIANTS: Partial<
+	Record<PinVariant, { dashed: boolean }>
+> = {
+	rs: { dashed: false },
+	rn: { dashed: true },
+};
 
 export const ISSUE_PIN_VARIANTS: Record<DerivedIssueCode, PinVariant> = {
 	outdated: "od",
@@ -44,6 +57,8 @@ export const ISSUE_PIN_VARIANTS: Record<DerivedIssueCode, PinVariant> = {
 export const PIN_FILLS: Record<PinVariant, string> = {
 	r: PIN_FILL_REGULAR,
 	b: PIN_FILL_BOOSTED,
+	rs: PIN_FILL_REGULAR,
+	rn: "#64748B", // slate-500, the not_verified issue hue
 	od: "#DC2626", // outdated — red-600
 	// yellow-600, NOT amber: amber-600 was field-tested and reads as the
 	// boosted orange at map scale.
@@ -86,7 +101,12 @@ export const pinVariantFor = (
 		);
 		if (dominant) return ISSUE_PIN_VARIANTS[dominant];
 	}
-	return isBoosted(place) ? "b" : "r";
+	// A boost is paid promotion; it keeps its solid orange however stale
+	if (isBoosted(place)) return "b";
+	if (isRecentlyVerified(place.verified_at)) return "r";
+	return place.verified_at && !Number.isNaN(Date.parse(place.verified_at))
+		? "rs"
+		: "rn";
 };
 
 // Render scale for composite pin sprites. The outer SVG is rasterized at
@@ -108,6 +128,10 @@ export const PIN_RENDER_SCALE = 3;
 // see PIN_RENDER_SCALE). The saved badge overrides these (link color, 10px).
 export const PIN_ICON_COLOR = "white";
 export const PIN_ICON_PX = 20;
+
+// An outline pin's glyph takes its outline hue; a solid pin's stays white
+export const pinGlyphColor = (variant: PinVariant): string =>
+	OUTLINE_PIN_VARIANTS[variant] ? PIN_FILLS[variant] : PIN_ICON_COLOR;
 
 export const fetchIconifyByName = async (
 	iconifyName: string,
@@ -139,16 +163,22 @@ export const innerSvgForName = async (
 // bundle doesn't cover reach the network: the resolved name, then the
 // material-symbols variant of a missing `ic:outline-*`, then the Bitcoin glyph
 // so every pin has at least a recognizable shape.
-export const fetchIconInnerSvg = async (icon: string): Promise<string> => {
+export const fetchIconInnerSvg = async (
+	icon: string,
+	color: string = PIN_ICON_COLOR,
+): Promise<string> => {
 	const primary = resolveIconifyName(icon);
-	const primarySvg = await innerSvgForName(primary);
+	const primarySvg = await innerSvgForName(primary, color);
 	if (primarySvg) return primarySvg;
 	if (primary.startsWith("ic:outline-")) {
 		const msName = `material-symbols:${primary.slice("ic:outline-".length)}`;
-		const fallback = await innerSvgForName(msName);
+		const fallback = await innerSvgForName(msName, color);
 		if (fallback) return fallback;
 	}
-	const bitcoin = await innerSvgForName("material-symbols:currency-bitcoin");
+	const bitcoin = await innerSvgForName(
+		"material-symbols:currency-bitcoin",
+		color,
+	);
 	if (bitcoin) return bitcoin;
 	throw new Error(`No icon found for ${icon}`);
 };
@@ -178,7 +208,13 @@ export const buildCompositeSvg = (
 	// A DOM <img> scales the vector itself, so it asks for scale 1.
 	const w = PIN_WIDTH * scale;
 	const h = PIN_HEIGHT * scale;
-	return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${PIN_WIDTH} ${PIN_HEIGHT}"><path d="${PIN_PATH}" fill="${fill}"/><g transform="translate(6, 5.75)">${innerSvg}</g></svg>`;
+	const outline = OUTLINE_PIN_VARIANTS[variant];
+	// An outline pin shrinks its body inside the viewBox so the stroke isn't
+	// clipped at the edges; the glyph keeps its place.
+	const body = outline
+		? `<path d="${PIN_PATH}" fill="#FFFFFF" stroke="${fill}" stroke-width="2.8" stroke-linejoin="round"${outline.dashed ? ' stroke-dasharray="4 3"' : ""} transform="translate(1.4 1.4) scale(0.912)"/>`
+		: `<path d="${PIN_PATH}" fill="${fill}"/>`;
+	return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${PIN_WIDTH} ${PIN_HEIGHT}">${body}<g transform="translate(6, 5.75)">${innerSvg}</g></svg>`;
 };
 
 // A note pin as an <img> source, for a DOM marker (the draggable pin of a
@@ -318,7 +354,7 @@ export const ensureSprite = (
 		const inner =
 			variant === "n"
 				? await fetchNoteIconInnerSvg(icon)
-				: await fetchIconInnerSvg(icon);
+				: await fetchIconInnerSvg(icon, pinGlyphColor(variant));
 		const composite = buildCompositeSvg(inner, variant);
 		const img = await loadSvgImage(composite);
 		if (hasRealSprite(m, name)) return;
