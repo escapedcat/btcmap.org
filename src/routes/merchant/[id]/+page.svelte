@@ -44,6 +44,7 @@ import MerchantEvent from "./components/MerchantEvent.svelte";
 import MerchantHeader from "./components/MerchantHeader.svelte";
 import MerchantMapCard from "./components/MerchantMapCard.svelte";
 import MerchantNearby from "./components/MerchantNearby.svelte";
+import MerchantStickyBar from "./components/MerchantStickyBar.svelte";
 import MerchantTabs from "./components/MerchantTabs.svelte";
 import TaggerTools from "./components/TaggerTools.svelte";
 import { browser } from "$app/env";
@@ -57,6 +58,8 @@ let address: string | undefined;
 let description: string | undefined;
 let phone: string | undefined;
 let hours: string | undefined;
+// The action chips' wrapper; the phone's bottom bar shows once it scrolls away
+let actionChips: HTMLElement | undefined;
 let lat: number;
 let long: number;
 let merchantEvents: MerchantActivityEvent[] = [];
@@ -298,12 +301,14 @@ const ogImage = `https://api.btcmap.org/og/element/${data.id}`;
 			</div>
 		{/if}
 
-		<MerchantActionChips
-			id={data.id}
-			place={{ lat, lon: long, name: placeName }}
-			{phone}
-			osmEditUrl={data.osmEditUrl}
-		/>
+		<div bind:this={actionChips}>
+			<MerchantActionChips
+				id={data.id}
+				place={{ lat, lon: long, name: placeName }}
+				{phone}
+				osmEditUrl={data.osmEditUrl}
+			/>
+		</div>
 
 		{#if description}
 			<p class="text-primary dark:text-white">{description}</p>
@@ -421,7 +426,21 @@ const ogImage = `https://api.btcmap.org/og/element/${data.id}`;
 			<MerchantNearby places={data.nearby} {lat} lon={long} />
 		</div>
 	{/if}
+
+	<!-- Room under the last content for the phone's bottom bar -->
+	{#if !deletedAt}
+		<div class="h-20 lg:hidden" aria-hidden="true"></div>
+	{/if}
 </div>
+
+<MerchantStickyBar
+	id={data.id}
+	place={{ lat, lon: long, name: placeName }}
+	verifiedAt={data.placeData.verified_at}
+	{deletedAt}
+	{hours}
+	chips={actionChips}
+/>
 
 {#if browser}
 	<Boost />

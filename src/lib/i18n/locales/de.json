@@ -332,6 +332,9 @@
 		"askQuestion": "Wird hier noch Bitcoin akzeptiert?",
 		"askYes": "Ja",
 		"askNo": "Nein",
+		"verify": "Verifizieren",
+		"notVerifiedSince": "Nicht verifiziert seit {date}",
+		"neverVerified": "Nie verifiziert",
 		"surveyedBy": "Verifiziert von BTC Map Communitymitgliedern"
 	},
 	"verificationFilter": {

@@ -277,13 +277,22 @@ export type IssuesMapSource = "area_maintain" | "map_menu" | "tagging_issues";
 // Which Navigate link was tapped (navigate_click breakdown); area_card is the
 // address link on the area page's merchant highlights
 export type NavigateSource =
-	"map_drawer" | "area_drawer" | "merchant_page" | "area_card";
+	| "map_drawer"
+	| "area_drawer"
+	| "merchant_page"
+	| "merchant_sticky_bar"
+	| "area_card";
 
 // Which link opened /verify-location (verify_location_click breakdown).
 // Arrivals without a click (Android app, shared links, the PWA shortcut)
 // only show up as submits.
 export type VerifyLocationSource =
-	"map_drawer" | "area_drawer" | "issues_row" | "merchant_page" | "add_place";
+	| "map_drawer"
+	| "area_drawer"
+	| "issues_row"
+	| "merchant_page"
+	| "merchant_sticky_bar"
+	| "add_place";
 
 // The drawers that show a place's details (MerchantDetailsContent): the
 // source of every event fired from there
