@@ -332,6 +332,9 @@
 		"askQuestion": "Le bitcoin y est-il toujours accepté ?",
 		"askYes": "Oui",
 		"askNo": "Non",
+		"verify": "Vérifier",
+		"notVerifiedSince": "Non vérifié depuis {date}",
+		"neverVerified": "Jamais vérifié",
 		"surveyedBy": "Réalisé par les membres de la communauté BTC Map"
 	},
 	"verificationFilter": {
