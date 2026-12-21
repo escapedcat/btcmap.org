@@ -332,6 +332,9 @@
 		"askQuestion": "Ainda aceita bitcoin?",
 		"askYes": "Sim",
 		"askNo": "Não",
+		"verify": "Verificar",
+		"notVerifiedSince": "Não verificado desde {date}",
+		"neverVerified": "Nunca verificado",
 		"surveyedBy": "Concluído por membros da comunidade BTC Map"
 	},
 	"verificationFilter": {

@@ -332,6 +332,9 @@
 		"askQuestion": "Здесь всё ещё принимают биткоин?",
 		"askYes": "Да",
 		"askNo": "Нет",
+		"verify": "Проверить",
+		"notVerifiedSince": "Не проверено с {date}",
+		"neverVerified": "Никогда не проверялось",
 		"surveyedBy": "Проверено участниками сообщества BTC Map"
 	},
 	"verificationFilter": {

@@ -411,6 +411,9 @@
 		"askQuestion": "Wordt Bitcoin hier nog geaccepteerd?",
 		"askYes": "Ja",
 		"askNo": "Nee",
+		"verify": "Verifiëren",
+		"notVerifiedSince": "Niet geverifieerd sinds {date}",
+		"neverVerified": "Nooit geverifieerd",
 		"surveyedBy": "Voltooid door leden van de BTC Map community"
 	},
 	"verificationFilter": {

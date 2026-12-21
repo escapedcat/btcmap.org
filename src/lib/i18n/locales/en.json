@@ -411,6 +411,9 @@
 		"askQuestion": "Does it still accept bitcoin?",
 		"askYes": "Yes",
 		"askNo": "No",
+		"verify": "Verify",
+		"notVerifiedSince": "Not verified since {date}",
+		"neverVerified": "Never verified",
 		"surveyedBy": "Completed by BTC Map community members"
 	},
 	"verificationFilter": {
