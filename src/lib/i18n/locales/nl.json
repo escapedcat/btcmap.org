@@ -288,6 +288,7 @@
 		"seeFullProfile": "Bekijk volledig profiel",
 		"comments": "Reacties",
 		"commentsCount": "Reacties ({count})",
+		"commentCount": "{count, plural, one {# reactie} other {# reacties}}",
 		"unknown": "Onbekend",
 		"distanceAway": "{distance} verderop",
 		"nearby": "In de buurt",

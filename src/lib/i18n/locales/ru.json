@@ -209,6 +209,7 @@
 		"seeFullProfile": "Полный профиль",
 		"comments": "Комментарии",
 		"commentsCount": "Комментарии ({count})",
+		"commentCount": "{count, plural, one {# комментарий} few {# комментария} many {# комментариев} other {# комментария}}",
 		"unknown": "Неизвестно",
 		"distanceAway": "{distance} от вас",
 		"nearby": "Рядом",
