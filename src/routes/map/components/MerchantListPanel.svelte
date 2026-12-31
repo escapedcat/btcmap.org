@@ -392,6 +392,9 @@ $: searchSelection = selectVisiblePlaces({
 	// /v4/search rows carry the payment tags natively (LIST_ITEM).
 	paymentMethods,
 	paymentsReady: true,
+	// ...and their opening hours
+	openAt: $merchantList.openNowAt,
+	hoursReady: true,
 });
 $: filteredSearchResults = searchSelection.selection;
 // Places the payment filter dropped for lack of evidence rather than for a
@@ -404,6 +407,12 @@ $: unknownPaymentCount =
 	mode === "search"
 		? searchSelection.unknownPayments
 		: $merchantList.unknownPaymentCount;
+// The same for the "Open now" filter: places it hid for having no hours,
+// told only when nothing is left, like the payment note
+$: unknownHoursCount =
+	mode === "search"
+		? searchSelection.unknownHours
+		: $merchantList.unknownHoursCount;
 
 // Helper function to check if a category has matching merchants
 // Note: counts param required for Svelte reactivity (indirect deps aren't tracked)
@@ -820,7 +829,11 @@ onDestroy(() => {
 						class="px-3 py-8 text-center text-sm text-body dark:text-white/70"
 						role="status"
 					>
-						{#if unknownPaymentCount > 0}
+						{#if unknownHoursCount > 0}
+							{$_('openNowFilter.unknownHidden', {
+								values: { count: unknownHoursCount }
+							})}
+						{:else if unknownPaymentCount > 0}
 							<!-- Same lie of omission as the nearby empty state: with a
 							     payment filter active, "no category matches" blames the
 							     wrong filter for results that simply have nothing
@@ -885,7 +898,11 @@ onDestroy(() => {
 					class="px-3 py-8 text-center text-sm text-body dark:text-white/70"
 					role="status"
 				>
-					{#if unknownPaymentCount > 0}
+					{#if unknownHoursCount > 0}
+						{$_('openNowFilter.unknownHidden', {
+							values: { count: unknownHoursCount }
+						})}
+					{:else if unknownPaymentCount > 0}
 						<!-- "Nothing visible" is a lie of omission while the payment
 						     filter is hiding places whose tags say nothing either
 						     way: an empty view reads as "no merchants here" when the

@@ -11,6 +11,7 @@ import {
 } from "#lib/placeDetails.js";
 import type { PlacesLoadingStatus } from "#lib/store.js";
 import {
+	openingHoursLoaded,
 	paymentTagsLoaded,
 	places,
 	placesError,
@@ -139,16 +140,22 @@ type PaymentTagsRow = {
 // session cache and must win.
 let verifiedDatesCache: Map<number, string> | null = null;
 let paymentTagsCache: Map<number, PaymentTagsRow> | null = null;
+let openingHoursCache: Map<number, string> | null = null;
 
 export const applyEnrichmentCaches = (rows: Place[]): Place[] => {
 	const dates = get(verifiedDatesLoaded) ? verifiedDatesCache : null;
 	const tags = get(paymentTagsLoaded) ? paymentTagsCache : null;
-	if (!dates && !tags) return rows;
+	const hours = get(openingHoursLoaded) ? openingHoursCache : null;
+	if (!dates && !tags && !hours) return rows;
 	return rows.map((p) => {
 		let next: Place | null = null;
 		const dateFill = dates?.get(p.id);
 		if (dateFill && p.verified_at === undefined) {
 			next = { ...p, verified_at: dateFill };
+		}
+		const hoursFill = hours?.get(p.id);
+		if (hoursFill && p.opening_hours === undefined) {
+			next = { ...(next ?? p), opening_hours: hoursFill };
 		}
 		if (tags && PAYMENT_TAG_FIELDS.every((field) => p[field] === undefined)) {
 			const item = tags.get(p.id);
@@ -284,6 +291,47 @@ export const ensurePaymentMethods = async (): Promise<void> => {
 		});
 	} catch (error) {
 		console.warn("Could not load payment methods:", error);
+	}
+};
+
+// The bulk feed carries no opening hours either, so the map's "Open now"
+// filter has nothing to judge until this runs. Same contract as the two
+// enrichers above: one lean call for every place, fetched lazily the first
+// time the filter is switched on and once per session, merged into $places
+// by id, and latched only once hours actually arrived. MAP_SYNC carries
+// opening_hours, so places that change mid-session stay current.
+export const ensureOpeningHours = async (): Promise<void> => {
+	if (get(openingHoursLoaded)) return;
+	try {
+		const response = await api.get<{ id: number; opening_hours?: string }[]>(
+			`${API_BASE}/v4/places?fields=id,opening_hours`,
+		);
+		if (!Array.isArray(response.data)) return;
+		const hoursById = new Map<number, string>();
+		for (const item of response.data) {
+			if (typeof item?.id === "number" && item.opening_hours) {
+				hoursById.set(item.id, item.opening_hours);
+			}
+		}
+		// An id-only answer (the fields param ignored upstream) must not
+		// latch: the filter would then hide every pin
+		if (hoursById.size === 0) return;
+		await withEnrichmentLock(async () => {
+			if (get(openingHoursLoaded)) return;
+			const current = get(places);
+			if (current.length === 0) return;
+			const enriched = current.map((p) => {
+				const opening_hours = hoursById.get(p.id);
+				return opening_hours && opening_hours !== p.opening_hours
+					? { ...p, opening_hours }
+					: p;
+			});
+			openingHoursCache = hoursById;
+			await publishPlaces(enriched);
+			openingHoursLoaded.set(true);
+		});
+	} catch (error) {
+		console.warn("Could not load opening hours:", error);
 	}
 };
 

@@ -1,7 +1,12 @@
 import { get } from "svelte/store";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { paymentTagsLoaded, places, verifiedDatesLoaded } from "#lib/store.js";
+import {
+	openingHoursLoaded,
+	paymentTagsLoaded,
+	places,
+	verifiedDatesLoaded,
+} from "#lib/store.js";
 import type { Place } from "#lib/types.js";
 
 vi.mock("#lib/axios.js", () => ({
@@ -12,6 +17,7 @@ import api from "#lib/axios.js";
 
 import {
 	applyEnrichmentCaches,
+	ensureOpeningHours,
 	ensurePaymentMethods,
 	ensureVerifiedDates,
 } from "./places";
@@ -147,11 +153,94 @@ describe("ensurePaymentMethods", () => {
 // or the CDN baseline (neither carries enrichment when persistence is
 // broken — routine for iframe embeds), so once a flag has latched the sync
 // path re-applies the session's cached enrichment before publishing.
+// The open-now filter's producer half, same contract as the payment tags:
+// latching with no hours merged would hide every pin.
+describe("ensureOpeningHours", () => {
+	beforeEach(() => {
+		mockGet.mockReset();
+		places.set([]);
+		openingHoursLoaded.set(false);
+		paymentTagsLoaded.set(false);
+		verifiedDatesLoaded.set(false);
+	});
+
+	it("asks for the ids and hours alone", async () => {
+		places.set([row(1)]);
+		mockGet.mockResolvedValue({ data: [{ id: 1, opening_hours: "24/7" }] });
+		await ensureOpeningHours();
+		expect(mockGet.mock.calls[0][0]).toMatch(
+			/\/v4\/places\?fields=id,opening_hours$/,
+		);
+	});
+
+	it("does not latch on a non-array response", async () => {
+		places.set([row(1)]);
+		mockGet.mockResolvedValue({ data: "<html>error page</html>" });
+		await ensureOpeningHours();
+		expect(get(openingHoursLoaded)).toBe(false);
+	});
+
+	it("does not latch on id-only rows carrying no hours", async () => {
+		places.set([row(1)]);
+		mockGet.mockResolvedValue({ data: [{ id: 1 }, { id: 2 }] });
+		await ensureOpeningHours();
+		expect(get(openingHoursLoaded)).toBe(false);
+	});
+
+	it("bails without latching when $places has not loaded yet", async () => {
+		mockGet.mockResolvedValue({ data: [{ id: 1, opening_hours: "24/7" }] });
+		await ensureOpeningHours();
+		expect(get(openingHoursLoaded)).toBe(false);
+		expect(get(places)).toEqual([]);
+	});
+
+	it("does not latch on a failed fetch", async () => {
+		places.set([row(1)]);
+		mockGet.mockRejectedValue(new Error("network down"));
+		await ensureOpeningHours();
+		expect(get(openingHoursLoaded)).toBe(false);
+	});
+
+	it("merges hours by id, keeps the rest untouched, and latches", async () => {
+		places.set([row(1), row(2, { name: "kept" })]);
+		mockGet.mockResolvedValue({
+			data: [{ id: 1, opening_hours: "Mo-Fr 09:00-18:00" }, { id: 2 }],
+		});
+		await ensureOpeningHours();
+		expect(get(openingHoursLoaded)).toBe(true);
+		const [first, second] = get(places);
+		expect(first.opening_hours).toBe("Mo-Fr 09:00-18:00");
+		expect(second).toEqual(row(2, { name: "kept" }));
+	});
+
+	it("is a no-op once latched", async () => {
+		places.set([row(1)]);
+		mockGet.mockResolvedValue({ data: [{ id: 1, opening_hours: "24/7" }] });
+		await ensureOpeningHours();
+		await ensureOpeningHours();
+		expect(mockGet).toHaveBeenCalledTimes(1);
+	});
+
+	it("refills the hours on bare rows a republish brings back", async () => {
+		places.set([row(1)]);
+		mockGet.mockResolvedValue({ data: [{ id: 1, opening_hours: "24/7" }] });
+		await ensureOpeningHours();
+		const [bare, fresh] = applyEnrichmentCaches([
+			row(1),
+			row(1, { opening_hours: "Mo 10:00-12:00" }),
+		]);
+		expect(bare.opening_hours).toBe("24/7");
+		// A MAP_SYNC row's own hours are fresher than the session cache
+		expect(fresh.opening_hours).toBe("Mo 10:00-12:00");
+	});
+});
+
 describe("applyEnrichmentCaches", () => {
 	beforeEach(() => {
 		mockGet.mockReset();
 		places.set([]);
 		paymentTagsLoaded.set(false);
+		openingHoursLoaded.set(false);
 		verifiedDatesLoaded.set(false);
 	});
 
