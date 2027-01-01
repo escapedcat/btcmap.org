@@ -16,6 +16,7 @@ import Icon from "$components/Icon.svelte";
 import LocalTime from "$components/LocalTime.svelte";
 import NavigateLink from "$components/NavigateLink.svelte";
 import OpeningHoursWeek from "$components/OpeningHoursWeek.svelte";
+import PlacePhotoTile from "$components/PlacePhotoTile.svelte";
 
 import { resolve } from "$app/paths";
 
@@ -116,12 +117,9 @@ onDestroy(() => {
 					? 'text-bitcoin hover:text-bitcoinHover'
 					: 'text-link hover:text-hover'}"
 			>
-				<Icon
-					w="24"
-					h="24"
+				<PlacePhotoTile
+					placeId={merchant.id}
 					icon={icon !== 'question_mark' ? icon : 'currency_bitcoin'}
-					type="material"
-					class="shrink-0"
 				/>
 				<p class="text-lg break-all">{displayMerchant.name || 'BTC Map Merchant'}</p>
 			</a>

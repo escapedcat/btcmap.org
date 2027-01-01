@@ -13,11 +13,13 @@ import {
 	setSavedList,
 } from "#lib/savedItems.js";
 import { session } from "#lib/session.js";
+import { placesById } from "#lib/store.js";
 import type { SavedPlace } from "#lib/types.js";
 import { errToast } from "#lib/utils.js";
 import Boost from "$components/Boost.svelte";
 import Icon from "$components/Icon.svelte";
 import MultiPlaceMap from "$components/MultiPlaceMap.svelte";
+import PlacePhotoTile from "$components/PlacePhotoTile.svelte";
 
 import { browser } from "$app/env";
 import { goto } from "$app/navigation";
@@ -185,12 +187,11 @@ onDestroy(() => {
 								href={resolve(`merchant/${place.id}`)}
 								class="flex min-w-0 flex-1 items-center gap-3 p-4"
 							>
-								<Icon
-									type="material"
-									icon="bookmark_filled"
-									w="20"
-									h="20"
-									class="shrink-0 text-link"
+								<!-- The saved list carries no icon: the category comes from the
+								places sync, a neutral tile until it has loaded -->
+								<PlacePhotoTile
+									placeId={place.id}
+									icon={$placesById.get(place.id)?.icon ?? ''}
 								/>
 								<span class="truncate font-semibold text-primary dark:text-white">
 									{placeLabel}
